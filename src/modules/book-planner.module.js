@@ -2163,6 +2163,7 @@ ${book.needsCompanyCheck ? `<div class="skbp-section">
                 </div>
                 <div class="skbp-footer">
                     <button class="skbp-btn skbp-btn-ghost" id="skbp-tracker">Item Tracker</button>
+                    <button class="skbp-btn skbp-btn-ghost" id="skbp-summary">Stat Summary</button>
                     <button class="skbp-btn skbp-btn-ghost" id="skbp-cancel">Close</button>
                 </div>
             </div>
@@ -2180,6 +2181,13 @@ ${book.needsCompanyCheck ? `<div class="skbp-section">
                 }
                 this.removeModal();
                 window.SidekickModules.BookItemTracker.open(bookKey);
+            });
+            modal.querySelector('#skbp-summary')?.addEventListener('click', () => {
+                if (!window.SidekickModules?.BookSummary) {
+                    console.warn('📖 Book Planner: Book Summary module not loaded');
+                    return;
+                }
+                window.SidekickModules.BookSummary.open(bookKey);
             });
             modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
 
@@ -2657,6 +2665,10 @@ ${book.needsCompanyCheck ? `<div class="skbp-section">
 
         getBookData() {
             return BOOKS;
+        },
+
+        getItemIdMap() {
+            return ITEM_ID_TO_BOOK_KEY;
         },
     };
 

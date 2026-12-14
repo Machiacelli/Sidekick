@@ -531,6 +531,14 @@
                 console.warn("📦 Book Item Tracker module not available");
             }
 
+            // Initialize Book Summary Module
+            if (window.SidekickModules.BookSummary?.init) {
+                await window.SidekickModules.BookSummary.init();
+                console.log("📊 Sidekick: Book Summary initialized");
+            } else {
+                console.warn("📊 Book Summary module not available");
+            }
+
             // Initialize Disposal Module
             console.log('🗑️ Sidekick: Initializing Disposal...');
             if (window.SidekickModules.Disposal?.init) {

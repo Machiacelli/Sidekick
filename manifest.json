@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Sidekick",
-    "version": "1.2.30",
+    "version": "1.2.31",
     "description": "Enhanced sidebar and tools for Torn.com",
     "permissions": [
         "storage",
@@ -95,6 +95,7 @@
                 "src/modules/book-notifier.module.js",
                 "src/modules/book-planner.module.js",
                 "src/modules/book-item-tracker.module.js",
+                "src/modules/book-summary.module.js",
                 "src/modules/hide-crime-outcome.module.js",
                 "src/modules/egg-helper.module.js",
                 "src/modules/special-gym-ratios.module.js",
