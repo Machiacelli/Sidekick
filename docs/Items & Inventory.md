@@ -62,8 +62,4 @@ Special weapons carry bonuses — Plunder, Vorpal, Explosive Rounds — but Torn
 
 Where to find it: injected on Torn's book item pages (click **"Plan Book"** on any book you own) · On by default · Runs on item pages and inventory flyouts
 
-Opens a planning modal that tells you whether you're ready to use a book and what you need to maximize it. It checks your current stats against the book's threshold or cap, shows company path requirements (which company type and star rating gives the best gym gains), lists required helper items (Xanax, Feathery Hotel Coupons, booster cans), and flags books that need no plan at all.
-
-**Stat Summary button** — in the planning modal footer · Requires a **full-access Torn API key**
-
-Opens an overlay showing the battle-stat gains from each time you read that book, measured over the exact window the book was active. The window comes from your Torn log ("Item use book" / "Item finish book" entries), and the before/after stats come from historical personalstats — displayed as per-stat **Before → After → Gain** columns (e.g. 438,464,610 → 476,848,273 (+38,383,663)), plus the completion boost for permanent stat books and gym activity during the window (trains, happy used, energy). API data is fetched only when you open the overlay or press Refresh, and cached in between.
+Opens a planning modal that tells you whether you're ready to use a book and what you need to maximize it. It checks your current stats against the book's threshold or cap, shows company path requirements (which company type and star rating gives the best gym gains), lists required helper items (Xanax, Feathery Hotel Coupons, booster cans), and flags books that need no plan at all. Stat summary overlay showing the battle-stat gains from each time you read that book, measured over the exact window the book was active.
