@@ -20,17 +20,17 @@
         window.SidekickModules = {};
     }
 
-    console.log('🛡️ Loading Sidekick Forgery Helper Module...');
+    console.log('≡ƒ¢í∩╕Å Loading Sidekick Forgery Helper Module...');
 
     // ==========================================================================
-    // CONFIGURATION – PROVISIONAL ROUTE DEFINITIONS
+    // CONFIGURATION ΓÇô PROVISIONAL ROUTE DEFINITIONS
     // These route definitions are provisional and easy to modify without UI changes.
     // Safe Route: Driver's License at all three skill brackets.
-    // Money Route: Driver's License → Travel Visa → Passport.
+    // Money Route: Driver's License ΓåÆ Travel Visa ΓåÆ Passport.
     // ==========================================================================
 
     const FORGERY_ROUTES = {
-        // Safe Route – prioritize minimal critical failures and reliable progression
+        // Safe Route ΓÇô prioritize minimal critical failures and reliable progression
         safe: {
             name: 'Safe Route',
             levels: [
@@ -40,7 +40,7 @@
             ]
         },
 
-        // Money Route – prioritize alternative progression and more valuable end products
+        // Money Route ΓÇô prioritize alternative progression and more valuable end products
         money: {
             name: 'Money Route',
             levels: [
@@ -93,7 +93,7 @@
                 { name: 'Blank Birth Certificate Form', consumed: true, quantity: 1, reusable: false },
                 { name: 'Official Stamp', consumed: false, quantity: 1, reusable: true }
             ],
-            notes: 'Not verified in MCP data – 0 attempts by skill-100 user.'
+            notes: 'Not verified in MCP data ΓÇô 0 attempts by skill-100 user.'
         },
         'License Plate': {
             difficulty: 'Medium',
@@ -101,7 +101,7 @@
                 { name: 'Blank Metal Plate', consumed: true, quantity: 1, reusable: false },
                 { name: 'Plate Stencil', consumed: false, quantity: 1, reusable: true }
             ],
-            notes: 'Not verified in MCP data – limited user attempts.'
+            notes: 'Not verified in MCP data ΓÇô limited user attempts.'
         }
         // Additional projects can be added here as verified data becomes available
     };
@@ -165,7 +165,7 @@
             }
 
             if (!apiKey) {
-                console.debug('[ForgeryHelper] No API key available – inventory unavailable');
+                console.debug('[ForgeryHelper] No API key available ΓÇô inventory unavailable');
                 inventory = null;
                 lastPageEnterTime = now;
                 return null;
@@ -242,7 +242,7 @@
      */
     function calculateCraftableQuantity(projectData, playerInventory) {
         if (!playerInventory) {
-            // Inventory unavailable – cannot calculate, show "Can make: ?"
+            // Inventory unavailable ΓÇô cannot calculate, show "Can make: ?"
             return -1; // Special value meaning "unknown"
         }
 
@@ -271,7 +271,7 @@
             // If material is consumed, we need required quantity owned
             if (isConsumed) {
                 if (ownedQty === undefined || ownedQty === null) {
-                    // Unknown ownership – conservative: assume 0
+                    // Unknown ownership ΓÇô conservative: assume 0
                     return 0;
                 }
                 // Complete projects = floor(owned / required)
@@ -285,7 +285,7 @@
                 // just needs to exist, not be consumed per project)
                 // If we have 0 and it's marked reusable but not consumed, it prevents crafting
                 if (ownedQty === undefined || ownedQty === null) {
-                    // Unknown – conservative
+                    // Unknown ΓÇô conservative
                     return 0;
                 }
                 // For reusable/non-consumed, having at least 1 is sufficient
@@ -354,7 +354,7 @@
         }
 
         // Not found in inventory
-        return -1; // Material not found – treat as 0 owned but mark as unavailable
+        return -1; // Material not found ΓÇô treat as 0 owned but mark as unavailable
     }
 
     // ==========================================================================
@@ -431,7 +431,7 @@
         // Route toggle button (same dimensions as checkmark)
         const routeToggle = document.createElement('span');
         routeToggle.id = ROUTE_TOGGLE_ID;
-        routeToggle.textContent = '▼'; // Down arrow for route selector
+        routeToggle.textContent = 'Γû╝'; // Down arrow for route selector
         routeToggle.title = 'Switch route: Safe / Money';
         routeToggle.style.cssText = [
             'display: inline-flex',

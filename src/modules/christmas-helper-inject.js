@@ -254,10 +254,10 @@
         };
 
         const zoomInBtn = makeButton('sk-zoom-in', '+', 'Zoom In', '18px');
-        const zoomOutBtn = makeButton('sk-zoom-out', '−', 'Zoom Out', '18px');
-        const chestBtn = makeButton('sk-chest-toggle-btn', '▣', 'Chest Helper', '15px');
-        const compassBtn = makeButton('sk-compass-toggle-btn', '⌖', 'Toggle Item Compass', '19px');
-        const soundBtn = makeButton('sk-compass-sound-btn', '♪', 'Toggle item alert sound', '17px');
+        const zoomOutBtn = makeButton('sk-zoom-out', 'ΓêÆ', 'Zoom Out', '18px');
+        const chestBtn = makeButton('sk-chest-toggle-btn', 'Γûú', 'Chest Helper', '15px');
+        const compassBtn = makeButton('sk-compass-toggle-btn', 'Γîû', 'Toggle Item Compass', '19px');
+        const soundBtn = makeButton('sk-compass-sound-btn', 'ΓÖ¬', 'Toggle item alert sound', '17px');
         zoomControls.append(zoomInBtn, zoomOutBtn, chestBtn, compassBtn, soundBtn);
         document.body.appendChild(zoomControls);
 
@@ -478,7 +478,7 @@
         const frequency = {};
         for (const word of words) for (const ch of new Set(word.replace(/\s/g,''))) if (!ctGameState.guessed.includes(ch)) frequency[ch] = (frequency[ch] || 0) + 1;
         const letters = Object.entries(frequency).sort((a,b)=>b[1]-a[1]).slice(0,5);
-        content.innerHTML = `<div><b>Possible words (${words.length}):</b> ${words.slice(0,30).map(escapeGameText).join(', ')}${words.length>30?' …':''}</div><div class="sk-letters">${letters.map(([ch,n])=>`<span><b>${ch}</b> <span class="sk-muted">${Math.round(n/words.length*100)}%</span></span>`).join('')}</div>`;
+        content.innerHTML = `<div><b>Possible words (${words.length}):</b> ${words.slice(0,30).map(escapeGameText).join(', ')}${words.length>30?' ΓÇª':''}</div><div class="sk-letters">${letters.map(([ch,n])=>`<span><b>${ch}</b> <span class="sk-muted">${Math.round(n/words.length*100)}%</span></span>`).join('')}</div>`;
     }
 
     function renderTypocalypse() {
@@ -486,7 +486,7 @@
         const refresh = () => {
             if (ctGameState.type !== 'Typocalypse' || !ctGamePanel?.isConnected) return;
             const gifts = [...document.querySelectorAll('div[class^="game"] div[class^="board"] div[class^="gift"]')];
-            content.innerHTML = gifts.length ? gifts.map((gift,i)=>`<button type="button" data-typo-index="${i}">${escapeGameText(gift.innerText.trim())}</button>`).reverse().join(' ') : '<span class="sk-muted">Waiting for words…</span>';
+            content.innerHTML = gifts.length ? gifts.map((gift,i)=>`<button type="button" data-typo-index="${i}">${escapeGameText(gift.innerText.trim())}</button>`).reverse().join(' ') : '<span class="sk-muted">Waiting for wordsΓÇª</span>';
             content.querySelectorAll('button[data-typo-index]').forEach(button => button.addEventListener('click', () => {
                 const gift = gifts[Number(button.dataset.typoIndex)];
                 const input = document.querySelector('div[class^="game"] div[class^="board"] input');
@@ -841,7 +841,7 @@
             }
             const name = getItemDetails(nearest).name;
             const extra = items.length - 1;
-            return `${name}${extra ? ` · ${countLabel(extra)}` : ''}`;
+            return `${name}${extra ? ` ┬╖ ${countLabel(extra)}` : ''}`;
         }
 
         function renderCompass() {
@@ -1135,7 +1135,7 @@
         if (!count) return;
         const remaining = readChestAttemptsRemaining();
         const possible = chestCandidates.length;
-        count.textContent = `${possible} possible combinations · ${remaining === null ? 'attempt count unavailable' : `${remaining} game attempt(s) remaining`}`;
+        count.textContent = `${possible} possible combinations ┬╖ ${remaining === null ? 'attempt count unavailable' : `${remaining} game attempt(s) remaining`}`;
     }
 
     function paintChestFeedbackButton(index) {
@@ -1161,16 +1161,16 @@
         chestPanel.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.1)">
             <strong style="color:#5dade2;font-size:13px">CHEST DECODER</strong>
-            <button id="sk-chest-close" type="button" title="Close" style="background:rgba(255,255,255,.1);border:0;border-radius:4px;width:24px;height:24px;color:#fff;cursor:pointer">×</button>
+            <button id="sk-chest-close" type="button" title="Close" style="background:rgba(255,255,255,.1);border:0;border-radius:4px;width:24px;height:24px;color:#fff;cursor:pointer">├ù</button>
           </div>
-          <div id="sk-chest-current" style="font-size:11px;text-align:center;color:#aab7c4;margin:5px 0 8px">LIVE DIALS: reading…</div>
+          <div id="sk-chest-current" style="font-size:11px;text-align:center;color:#aab7c4;margin:5px 0 8px">LIVE DIALS: readingΓÇª</div>
           <div style="font-size:11px;color:#aab7c4;margin-bottom:5px">Suggested combination</div>
           <div id="sk-chest-suggestion" style="font-weight:bold;text-align:center;margin:4px 0 10px;color:#53d187;font-size:22px;letter-spacing:5px;background:rgba(0,0,0,.3);padding:8px;border-radius:5px">1  2  3</div>
           <div style="font-size:11px;color:#aab7c4;margin-bottom:5px">After your UNLOCK attempt, mark the result for each dial:</div>
           <div style="display:flex;gap:8px;justify-content:center;margin:6px 0 10px">
             ${[0,1,2].map(i => `<button id="sk-res${i + 1}" type="button" data-index="${i}" data-val="red" style="width:48px;height:36px;border-radius:6px;border:0;color:#fff;font-weight:bold;cursor:pointer;background:#c0392b">R</button>`).join('')}
           </div>
-          <div style="font-size:10px;text-align:center;color:#85929e">R = absent · O = present, wrong slot · G = correct slot</div>
+          <div style="font-size:10px;text-align:center;color:#85929e">R = absent ┬╖ O = present, wrong slot ┬╖ G = correct slot</div>
           <div style="display:flex;gap:6px;margin-top:10px">
             <button id="sk-chest-reset" type="button" style="flex:1;background:transparent;border:1px solid #c0392b;color:#ff7777;padding:8px;border-radius:4px;font-size:11px;cursor:pointer">NEW CHEST</button>
             <button id="sk-chest-check" type="button" style="flex:2;background:#2196F3;color:#fff;border:0;padding:8px;border-radius:4px;font-weight:bold;cursor:pointer">RECORD RESULT</button>
@@ -1292,7 +1292,7 @@
             return;
         }
         if (chestCandidates.length === 1) {
-            setChestSuggestion(chestCandidates[0], `Certain answer · ${4 - chestGuesses.length} game attempt(s) remaining`);
+            setChestSuggestion(chestCandidates[0], `Certain answer ┬╖ ${4 - chestGuesses.length} game attempt(s) remaining`);
             return;
         }
         if (chestGuesses.length >= 4) {
@@ -1306,14 +1306,14 @@
         if (chestGuesses.length === 3) {
             const finalGuess = chestCandidates[Math.floor(Math.random() * chestCandidates.length)];
             const note = chestCandidates.length === 1
-                ? 'One combination remains · final attempt is certain.'
-                : `${chestCandidates.length} combinations still fit · final attempt is a best-possible guess; feedback cannot distinguish them.`;
+                ? 'One combination remains ┬╖ final attempt is certain.'
+                : `${chestCandidates.length} combinations still fit ┬╖ final attempt is a best-possible guess; feedback cannot distinguish them.`;
             setChestSuggestion(finalGuess, note);
             return;
         }
 
         const next = getBestChestSuggestion();
-        setChestSuggestion(next, `${chestCandidates.length} possible combinations · ${4 - chestGuesses.length} game attempt(s) remaining`);
+        setChestSuggestion(next, `${chestCandidates.length} possible combinations ┬╖ ${4 - chestGuesses.length} game attempt(s) remaining`);
     }
 
     // ==========================================

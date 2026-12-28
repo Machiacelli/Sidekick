@@ -13,7 +13,7 @@ const CHRISTMAS_HELPER_MODULE = {
     async init() {
         if (this.isInitialized) return;
 
-        console.log("🎄 Initializing Christmas Helper...");
+        console.log("≡ƒÄä Initializing Christmas Helper...");
 
         try {
             await this.waitForCore();
@@ -23,9 +23,9 @@ const CHRISTMAS_HELPER_MODULE = {
 
             this.isInitialized = true;
 
-            console.log("✅ Christmas Helper initialized");
+            console.log("Γ£à Christmas Helper initialized");
         } catch (error) {
-            console.error("❌ Christmas Helper failed to initialize:", error);
+            console.error("Γ¥î Christmas Helper failed to initialize:", error);
         }
     },
 

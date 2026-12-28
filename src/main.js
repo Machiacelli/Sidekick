@@ -58,6 +58,13 @@
                 console.log("✅ Sidekick: Christmas Helper initialized");
             }
 
+            // Initialize Forgery Helper Module
+            console.log("🛡️ Sidekick: Initializing Forgery Helper...");
+            if (window.SidekickModules.ForgeryHelper?.init) {
+                await window.SidekickModules.ForgeryHelper.init();
+                console.log("✅ Sidekick: Forgery Helper initialized");
+            }
+
             // Initialize Settings Module
             console.log("⚙️ Sidekick: Initializing Settings...");
             if (window.SidekickModules.Settings?.init) {
