@@ -162,7 +162,7 @@
                                        // everything, so one call computes the total.
                     const res = await new Promise((resolve) => {
                         chrome.runtime.sendMessage({
-                            action: 'proxyFetch',
+                            action: 'proxyFetch', module: 'Event Notifier',
                             url: `https://api.torn.com/user/?selections=perks&comment=SidekickEventGuard&key=${encodeURIComponent(apiKey)}`
                         }, (r) => resolve(r));
                     });

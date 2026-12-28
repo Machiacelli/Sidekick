@@ -115,8 +115,9 @@
         if (!apiKey) return;
 
         try {
-            const response = await fetch(
-                `https://api.torn.com/torn/?selections=items&key=${encodeURIComponent(apiKey)}&comment=SidekickTradeAssistant`
+            const response = await window.SidekickModules.Core.tornFetch(
+                `https://api.torn.com/torn/?selections=items&key=${encodeURIComponent(apiKey)}&comment=SidekickTradeAssistant`,
+                {}, { module: 'Trade Assistant', priority: 'low', trigger: 'item-catalog-refresh' }
             );
             const data = await response.json();
             if (!response.ok || data.error || !data.items) {

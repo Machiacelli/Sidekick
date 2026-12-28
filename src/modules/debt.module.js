@@ -618,7 +618,7 @@
 
             try {
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Debt',
                     url: `https://api.torn.com/v2/user/${encodeURIComponent(userId)}/profile?key=${encodeURIComponent(this.apiKey)}&comment=SidekickDebtActivity`,
                     timeout: 10000
                 });
@@ -872,7 +872,7 @@
                 // Background proxy — key never in a page-visible URL.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Debt',
                         url: `https://api.torn.com/user/${playerId}?selections=basic,profile&comment=SidekickDebt&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });
@@ -1099,10 +1099,10 @@
                     throw new Error('Extension context invalidated - please refresh page');
                 }
 
-                console.log('💰 Sending message to background script:', { action: 'fetchTornApi', selections });
+                console.log('💰 Sending message to background script:', { action: 'fetchTornApi', module: 'Debt', selections });
 
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Debt',
                     apiKey: apiKey,
                     selections: selections
                 });

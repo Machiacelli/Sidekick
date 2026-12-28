@@ -69,7 +69,7 @@
                 return planner.fetchData(url, { Authorization: authHeader });
             }
             const res = await chrome.runtime.sendMessage({
-                action: 'proxyFetch',
+                action: 'proxyFetch', module: 'Book Summary',
                 url,
                 headers: { Accept: 'application/json', Authorization: authHeader }
             });

@@ -1162,17 +1162,15 @@ const STORAGE_KEY = 'book-planner';
         async fetchData(url, headers = {}) {
             try {
                 const response = await chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
-                    url,
+                    action: 'proxyFetch', module: 'Book Planner',
+                    url, module: 'Book Planner', priority: 'normal', trigger: 'book-planner-data',
                     headers: { 'Accept': 'application/json', ...headers }
                 });
                 if (response && response.success) return response.data;
                 throw new Error(response?.error || 'Background fetch failed');
             } catch (e) {
-                console.warn('📖 Book Planner: fetchData failed for', url, ':', e.message);
-                const r = await fetch(url, { headers });
-                if (!r.ok) throw new Error(`Direct fetch failed: ${r.status} ${r.statusText}`);
-                return r.json();
+                console.warn('📖 Book Planner: centralized fetch failed for', url, ':', e.message);
+                throw e;
             }
         },
 
@@ -1552,11 +1550,15 @@ const STORAGE_KEY = 'book-planner';
                 const authHeader = `ApiKey ${apiKey}`;
                 const now = Date.now();
                 const calls = [];
-                if (hasStatRequirement) {
-                    calls.push({ key: 'stats', promise: this.fetchData(`https://api.torn.com/v2/user/battlestats`, { Authorization: authHeader }) });
-                }
-                if (needsCapCheck) {
-                    calls.push({ key: 'capStats', promise: this.fetchData(`https://api.torn.com/v2/user/battlestats`, { Authorization: authHeader }) });
+                if (hasStatRequirement || needsCapCheck) {
+                    // Both consumers need the same battlestats payload. Share one
+                    // promise rather than issuing two identical Torn requests.
+                    const battlestatsPromise = this.fetchData(
+                        `https://api.torn.com/v2/user/battlestats`,
+                        { Authorization: authHeader }
+                    );
+                    if (hasStatRequirement) calls.push({ key: 'stats', promise: battlestatsPromise });
+                    if (needsCapCheck) calls.push({ key: 'capStats', promise: battlestatsPromise });
                 }
                 const cachedInv = this._inventoryCache && now - this._inventoryCache.timestamp < this._cacheTtlMs ? this._inventoryCache.data : null;
                 if (cachedInv) {

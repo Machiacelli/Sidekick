@@ -532,7 +532,7 @@ const MugCalculatorModule = (() => {
 
         const response = await new Promise((resolve, reject) => {
             chrome.runtime.sendMessage({
-                action: 'fetchTornApi',
+                action: 'fetchTornApi', module: 'Mugcalculator',
                 apiKey,
                 selections: ['profile'],
                 userId: playerId,
@@ -553,7 +553,7 @@ const MugCalculatorModule = (() => {
             try {
                 const cr = await new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'fetchTornApi',
+                        action: 'fetchTornApi', module: 'Mugcalculator',
                         apiKey,
                         selections: [],
                         endpoint: `company/${p.job.company_id}`,

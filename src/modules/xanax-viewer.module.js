@@ -172,7 +172,7 @@
                 }
 
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Xanax Viewer',
                     apiKey: this.apiKey,
                     selections: ['personalstats']
                 });
@@ -447,7 +447,7 @@
                 }
 
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Xanax Viewer',
                     apiKey: this.apiKey,
                     selections: ['personalstats'],
                     userId: uid // Add user ID for specific user lookup

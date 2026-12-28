@@ -326,7 +326,7 @@
                 // proxy standardization) — key never in a page-visible URL.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Clock',
                         url: `https://api.torn.com/market/?selections=pointsmarket&comment=SidekickClock&key=${encodeURIComponent(this.apiKey)}`,
                     }, (r) => resolve(r));
                 });

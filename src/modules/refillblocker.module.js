@@ -57,7 +57,7 @@ const RefillBlockerModule = (() => {
                 // page-visible URL / DevTools network log.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Refillblocker',
                         url: `https://api.torn.com/user/?selections=bars&comment=SidekickRefillBlocker&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });

@@ -93,7 +93,7 @@
 
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Killstreak',
                         url: `https://api.torn.com/v2/user/personalstats?cat=attacking&comment=SidekickKillstreak&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });

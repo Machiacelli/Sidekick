@@ -323,7 +323,7 @@
                             // Background proxy — key never in a page-visible URL.
                             const res = await new Promise((resolve) => {
                                 chrome.runtime.sendMessage({
-                                    action: 'proxyFetch',
+                                    action: 'proxyFetch', module: 'Flighttracker',
                                     url: `https://api.torn.com/user/${playerId}?selections=profile&comment=SidekickFlightTracker&key=${encodeURIComponent(apiKey)}`,
                                 }, (r) => resolve(r));
                             });

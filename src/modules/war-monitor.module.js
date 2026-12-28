@@ -453,7 +453,7 @@ const WarMonitorModule = {
             // page-visible URL / DevTools network log.
             const res = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'War Monitor',
                     url: `https://api.torn.com/faction/${factionId}?selections=basic&comment=SidekickWarMonitor&key=${encodeURIComponent(this.apiKey)}`,
                 }, (r) => resolve(r));
             });

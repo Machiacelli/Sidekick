@@ -44,7 +44,7 @@ When your life is high enough (and your medical cooldown far enough along) to fi
 
 💉 **Smart Medical Button**
 
-Where to find it: Settings → Medical → Enable Smart Medical Button (toggleable from the toolbar popup) · Off by default · Runs on all Torn pages (floater)
+Where to find it: Settings → Medical → Enable Smart Medical Button (toggleable from the toolbar popup) · Off by default · Available across Torn pages; uses items from your inventory or faction armoury
 
 A floating button that shows your hospital time, and while hospitalized displays which medical item (Small FAK, First Aid Kit, Morphine, or a blood bag of your blood type) best covers your remaining sentence — optimized by the item's reduce amount per cooldown minute, adjusted by your education/faction medical perks. Click it to jump to your items or faction armory. Draggable; position saved.
 

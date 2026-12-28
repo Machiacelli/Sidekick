@@ -345,7 +345,7 @@
             // Fetch battle stats + basic (for current happy) — both via the
             // background proxy (key never in a page-visible URL)
             const proxyFetchJson = (url) => new Promise((resolve) => {
-                chrome.runtime.sendMessage({ action: 'proxyFetch', url }, (r) => resolve(r));
+                chrome.runtime.sendMessage({ action: 'proxyFetch', module: 'Merit Calculator', url }, (r) => resolve(r));
             });
             const [bsRes, basicRes] = await Promise.all([
                 proxyFetchJson(`https://api.torn.com/user/?selections=battlestats&comment=SidekickMeritCalc&key=${encodeURIComponent(key)}`),

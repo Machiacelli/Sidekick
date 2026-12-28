@@ -81,7 +81,7 @@ const PriceFillerModule = (() => {
             // Background proxy — key never in a page-visible URL.
             const res = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Price Filler',
                     url: `https://api.torn.com/torn/?key=${encodeURIComponent(prefs.apiKey)}&selections=items&comment=SidekickPriceFiller`,
                 }, (r) => resolve(r));
             });
@@ -115,7 +115,7 @@ const PriceFillerModule = (() => {
         // through the isolated world instead of living on the page's fetch.
         const res = await new Promise((resolve) => {
             chrome.runtime.sendMessage({
-                action: 'proxyFetch',
+                action: 'proxyFetch', module: 'Price Filler',
                 url: `https://api.torn.com/v2/market/${itemId}/itemmarket?comment=SidekickPriceFiller`,
                 headers: { Authorization: 'ApiKey ' + prefs.apiKey },
             }, (r) => resolve(r));

@@ -680,7 +680,7 @@
                 // Background proxy — key never in a page-visible URL.
                 const proxyGet = (url) => new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Stockadvisor',
                         url: `${url}${url.includes('?') ? '&' : '?'}comment=SidekickStockAdvisor&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -727,7 +727,7 @@
                 // Background proxy — key never in a page-visible URL.
                 const proxyGet = (url) => new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Stockadvisor',
                         url: `${url}${url.includes('?') ? '&' : '?'}comment=SidekickStockAdvisor&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -775,7 +775,7 @@
                 const itemIds = Object.values(ITEM_IDS).join(',');
                 const proxyGet = (url) => new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Stockadvisor',
                         url: `${url}${url.includes('?') ? '&' : '?'}comment=SidekickStockAdvisor&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -833,7 +833,7 @@
                 // Background proxy — key never in a page-visible URL.
                 const proxyGet = (url) => new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Stockadvisor',
                         url: `${url}${url.includes('?') ? '&' : '?'}comment=SidekickStockAdvisor&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -889,7 +889,7 @@
                 // Background proxy — key never in a page-visible URL.
                 const proxyGet = (url) => new Promise((resolve, reject) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Stockadvisor',
                         url: `${url}${url.includes('?') ? '&' : '?'}comment=SidekickStockAdvisor&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));

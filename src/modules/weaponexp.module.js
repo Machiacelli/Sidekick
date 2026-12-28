@@ -92,7 +92,7 @@ const WeaponExpModule = (() => {
                 // URL. HTTP status arrives on `res.status`.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Weaponexp',
                         url: `https://api.torn.com/user/?selections=weaponexp&comment=SidekickWXP&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });
@@ -318,7 +318,7 @@ const WeaponExpModule = (() => {
                     // Fetch user data and torn items in parallel (both via the
                     // background proxy — audit item 9)
                     const proxyFetchJson = (url) => new Promise((resolve) => {
-                        chrome.runtime.sendMessage({ action: 'proxyFetch', url }, (r) => resolve(r));
+                        chrome.runtime.sendMessage({ action: 'proxyFetch', module: 'Weaponexp', url }, (r) => resolve(r));
                     });
                     const [userRes, itemsRes] = await Promise.all([
                         proxyFetchJson(`https://api.torn.com/user/?selections=weaponexp,personalstats,inventory&comment=SidekickWXP&key=${encodeURIComponent(apiKey)}`),

@@ -259,7 +259,7 @@ const MugWarningModule = {
         try {
             response = await new Promise((resolve, reject) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Mug Warning',
                     // Same transport as crime-notifier/travel-blocker: the
                     // background worker makes the request, so the key never
                     // shows up in the page's network tab. Only the fetched

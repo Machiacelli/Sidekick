@@ -560,37 +560,39 @@
             }
         },
 
-        // Start API check interval for automatic task completion
+        // Adaptive API scheduler for automatic task completion. Uses a
+        // recursive timeout so failure backoff changes the actual next check,
+        // rather than merely logging a different interval while polling every
+        // minute regardless.
         startApiCheckInterval() {
-            // Initialize failure counter
+            if (this.apiCheckInterval) clearTimeout(this.apiCheckInterval);
             this.apiCheckFailureCount = 0;
+            const scheduleNext = (delay) => {
+                if (this.apiCheckInterval) clearTimeout(this.apiCheckInterval);
+                this.apiCheckInterval = setTimeout(async () => {
+                    this.apiCheckInterval = null;
+                    try {
+                        await this.checkApiForCompletedTasks();
+                    } catch (error) {
+                        console.warn('📋 Todo List: scheduled API verification failed:', error);
+                        this.handleApiError(error);
+                    }
+                    const nextDelay = 60000 * (1 + Math.min(this.apiCheckFailureCount || 0, 5));
+                    if (this.apiCheckFailureCount > 0) {
+                        console.log(`📋 Todo List: API verification retry scheduled in ${nextDelay / 1000}s`);
+                    }
+                    scheduleNext(nextDelay);
+                }, delay);
+            };
+            scheduleNext(2000);
+            console.log('🔍 Todo List API scheduler started (adaptive backoff)');
+        },
 
-            // Do an immediate check
-            setTimeout(() => {
-                this.checkApiForCompletedTasks();
-            }, 2000); // Wait 2 seconds for initialization to complete
-
-            // Check API with adaptive interval based on failures
-            this.apiCheckInterval = setInterval(async () => {
-                // Adaptive interval: increase delay after failures
-                const baseInterval = 60000; // 1 minute
-                const failureMultiplier = Math.min(this.apiCheckFailureCount || 0, 5); // Max 5x delay
-                const actualInterval = baseInterval * (1 + failureMultiplier);
-
-                if (failureMultiplier > 0) {
-                    console.log(`⚠️ Using longer interval due to failures: ${actualInterval / 1000}s`);
-                }
-
-                await this.checkApiForCompletedTasks();
-
-                // Reset failure count on successful check (will be reset in success case)
-                if (this.apiCheckFailureCount > 0) {
-                    // This will be decremented in the success case
-                    this.apiCheckFailureCount = Math.max(0, this.apiCheckFailureCount - 0.5);
-                }
-            }, 60000); // Base interval of 1 minute
-
-            console.log('🔍 API check interval started (adaptive timing based on success rate)');
+        stopApiCheckInterval() {
+            if (this.apiCheckInterval) {
+                clearTimeout(this.apiCheckInterval);
+                this.apiCheckInterval = null;
+            }
         },
 
         // Check Torn API for completed daily tasks
@@ -704,7 +706,7 @@
                 }
 
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Todolist',
                     apiKey: apiKey,
                     selections
                 });
@@ -793,12 +795,10 @@
                 const timeoutId = setTimeout(() => controller.abort(), timeout);
 
                 try {
-                    const response = await fetch(url, {
-                        signal: controller.signal,
-                        headers: {
-                            'User-Agent': 'Sidekick Chrome Extension'
-                        }
-                    });
+                    const response = await window.SidekickModules.Core.tornFetch(url, {
+                        timeout,
+                        headers: { 'User-Agent': 'Sidekick Chrome Extension' }
+                    }, { module: 'Todo List', priority: 'normal', trigger: 'todo-verification' });
                     clearTimeout(timeoutId);
 
                     if (!response.ok) {

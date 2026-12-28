@@ -150,7 +150,7 @@
                 // proxy standardization) — key never in a page-visible URL.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Statstracker',
                         url: `https://api.torn.com/user/?selections=battlestats&comment=SidekickStatsTracker&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });

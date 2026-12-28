@@ -417,7 +417,7 @@
         proxyFetch(url) {
             return new Promise(resolve => {
                 try {
-                    chrome.runtime.sendMessage({ action: "proxyFetch", url }, response => {
+                    chrome.runtime.sendMessage({ action: "proxyFetch", module: "Halloween Treat Counter", url }, response => {
                         if (chrome.runtime.lastError) {
                             resolve({ success: false, error: chrome.runtime.lastError.message });
                             return;

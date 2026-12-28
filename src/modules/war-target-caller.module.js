@@ -154,7 +154,7 @@ const WarTargetCallerModule = {
                 const apiKey = await Core.ChromeStorage.get(Core.STORAGE_KEYS.API_KEY);
                 if (apiKey) {
                     const res = await Core.SafeMessageSender.sendToBackground({
-                        action: 'fetchTornApi',
+                        action: 'fetchTornApi', module: 'War Target Caller',
                         apiKey,
                         selections: ['profile'],
                     });
@@ -310,7 +310,7 @@ const WarTargetCallerModule = {
         }
 
         const res = await Core.SafeMessageSender.sendToBackground({
-            action: 'proxyFetch',
+            action: 'proxyFetch', module: 'War Target Caller',
             url: `${this.SERVER_URL}/api/auth`,
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -364,7 +364,7 @@ async serverRequest(path, { method = 'GET', body, text = false } = {}, _retried 
     if (!this.auth) throw new Error('Not authenticated');
 
     const message = {
-        action: 'proxyFetch',
+        action: 'proxyFetch', module: 'War Target Caller',
         url: `${this.SERVER_URL}${path}`,
         method,
         headers: {

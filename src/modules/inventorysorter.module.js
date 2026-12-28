@@ -94,7 +94,7 @@
                 }
 
                 const response = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Inventorysorter',
                     apiKey: this.apiKey,
                     selections: ['items'],
                     endpoint: 'torn'

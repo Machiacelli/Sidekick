@@ -124,11 +124,23 @@ Keeps your Halloween hit list: add target player IDs to a tracked list, and for 
 
 ---
 
-🎄 **Christmas Helper (Zoom & Beers)**
+🎄 **Christmas Helper**
 
-Where to find it: Settings → Events → **Bigger window** and **Fast beers** (toggleable from the toolbar popup) · Off by default · Runs on the Christmas Town page during the event
+Where to find it: Settings → Events → Christmas Helper (toggleable from the toolbar popup) · Off by default · Runs on the Christmas Town page during the event
 
-Two quality-of-life toggles for Christmas Town: **Bigger window** enlarges the圣诞 Town map so it's actually clickable, and **Fast beers** speeds up the beer-reward animation so the daily beer event is less of a wait.
+A collection of tools to make Christmas Town easier to navigate, complete activities and keep track of rewards.
+
+Game Helpers — built-in assistance for Christmas Town mini-games and puzzles, helping you solve challenges faster and with less guesswork.
+
+Chest Helper — helps solve the three-digit chest combination puzzle by tracking your guesses and using the feedback to narrow down the correct code.
+
+Map Zoom — separate + and − buttons let you zoom in and out of the Christmas Town map.
+
+Bigger Window — enlarges the map, making locations easier to see and click.
+
+Fast Beers — speeds up the beer-reward animation so you spend less time waiting.
+
+Christmas Gains — tracks your collected rewards and displays item quantities, individual estimated market values and the combined estimated total worth.
 
 ---
 

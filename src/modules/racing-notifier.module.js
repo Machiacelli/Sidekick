@@ -859,7 +859,7 @@ const RacingNotifierModule = {
     async fetchServerTime(apiKey) {
         try {
             const url = `${this.CONFIG.raceDetailUrl}/timestamp?key=${encodeURIComponent(apiKey)}`;
-            const response = await fetch(url);
+            const response = await window.SidekickModules.Core.tornFetch(url, {}, { module: 'Racing Notifier', priority: 'high', trigger: 'race-monitor-poll' });
 
             if (!response.ok) return null;
 
@@ -882,7 +882,7 @@ const RacingNotifierModule = {
             const url = `${this.CONFIG.apiUrl}?key=${encodeURIComponent(apiKey)}`
                 + `&cat=${encodeURIComponent(cat)}&sort=${sort}&limit=100`
                 + `&from=${Math.floor(from)}&to=${Math.floor(to)}`;
-            const response = await fetch(url);
+            const response = await window.SidekickModules.Core.tornFetch(url, {}, { module: 'Racing Notifier', priority: 'high', trigger: 'race-monitor-poll' });
 
             if (!response.ok) {
                 console.warn('🏁 Racing Notifier: races list responded with status', response.status);
@@ -928,7 +928,7 @@ const RacingNotifierModule = {
 
             try {
                 const url = `${this.CONFIG.raceDetailUrl}/${encodeURIComponent(raceId)}/race?key=${encodeURIComponent(apiKey)}`;
-                const response = await fetch(url);
+                const response = await window.SidekickModules.Core.tornFetch(url, {}, { module: 'Racing Notifier', priority: 'high', trigger: 'race-monitor-poll' });
 
                 if (!response.ok) {
                     console.warn('🏁 Racing Notifier: race', raceId, 'lookup failed with status', response.status, '— tracking kept');

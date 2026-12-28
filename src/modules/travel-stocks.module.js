@@ -992,7 +992,7 @@ const TravelStocksModule = {
         if (!apiKey) throw new Error('API key not set');
 
         const url = `https://api.torn.com/v2/market/${itemId}/itemmarket?key=${apiKey}`;
-        const response = await fetch(url);
+        const response = await window.SidekickModules.Core.tornFetch(url, {}, { module: 'Travel Stocks', priority: 'normal', trigger: 'average-price-refresh' });
         const data = await response.json();
 
         const avg = data?.itemmarket?.item?.average_price;

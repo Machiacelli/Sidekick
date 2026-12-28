@@ -86,7 +86,7 @@
 
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Halloween Helper',
                         url: `https://api.torn.com/user/?selections=attacks&comment=SidekickHalloween&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => {
                         if (chrome.runtime.lastError) {

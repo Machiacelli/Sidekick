@@ -235,7 +235,7 @@
 
             try {
                 const response = await chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Oc Weights',
                     url: this.API_URL,
                     timeout: 8000
                 });

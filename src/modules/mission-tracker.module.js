@@ -131,12 +131,15 @@ const MissionTrackerModule = {
 
     async fetchData(url) {
         try {
-            const response = await chrome.runtime.sendMessage({ action: 'proxyFetch', url });
+            const response = await chrome.runtime.sendMessage({
+                action: 'proxyFetch', module: 'Mission Tracker', url, module: 'Mission Tracker',
+                priority: 'normal', trigger: 'mission-tracker-check'
+            });
             if (response && response.success) return response.data;
             throw new Error(response?.error || 'Background fetch failed');
-        } catch {
-            const r = await fetch(url);
-            return r.json();
+        } catch (error) {
+            console.warn('🎯 Mission Tracker: centralized API request failed:', error);
+            throw error;
         }
     },
 

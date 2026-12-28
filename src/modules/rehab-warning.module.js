@@ -30,7 +30,7 @@ const RehabWarningModule = (() => {
     // page-visible URLs / DevTools network logs.
     function proxyFetchJson(url) {
         return new Promise((resolve, reject) => {
-            chrome.runtime.sendMessage({ action: 'proxyFetch', url }, (res) => {
+            chrome.runtime.sendMessage({ action: 'proxyFetch', module: 'Rehab Warning', url }, (res) => {
                 if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
                 else if (!res?.success) reject(new Error(res?.error || 'Request failed'));
                 else resolve(res.data);

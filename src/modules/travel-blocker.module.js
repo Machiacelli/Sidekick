@@ -208,7 +208,7 @@ const TravelBlockerModule = {
         if (!this.apiKey) return null;
         try {
             const res = await window.SidekickModules.Core.SafeMessageSender.sendToBackground({
-                action: 'proxyFetch',
+                action: 'proxyFetch', module: 'Travel Blocker',
                 url: `https://api.torn.com${path}${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(this.apiKey)}&comment=SidekickTravelBlocker`,
                 timeout: 10_000
             });

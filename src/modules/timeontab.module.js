@@ -458,7 +458,7 @@
                                 // Background proxy — key never in a page-visible URL.
                                 const res = await new Promise((resolve) => {
                                     chrome.runtime.sendMessage({
-                                        action: 'proxyFetch',
+                                        action: 'proxyFetch', module: 'Timeontab',
                                         url: `https://api.torn.com/user/${user2ID}?selections=profile&comment=SidekickTimeOnTab&key=${encodeURIComponent(apiKey)}`,
                                     }, (r) => resolve(r));
                                 });

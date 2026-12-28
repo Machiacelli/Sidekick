@@ -93,7 +93,7 @@
             // Background proxy (audit item 9): key never in a page-visible URL.
             const res = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Smart Medical Button',
                     url: `https://api.torn.com/user/?selections=education,perks&comment=SidekickSmartMedical&key=${encodeURIComponent(key)}`,
                 }, (r) => resolve(r));
             });

@@ -306,7 +306,7 @@
                 // request (rule #14). 'profile' returns { name, signup, ... }.
                 const response = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'fetchTornApi',
+                        action: 'fetchTornApi', module: 'Event Ticker',
                         apiKey,
                         selections: ['profile']
                     }, (r) => resolve(r));
@@ -531,7 +531,7 @@
             // the isolated world, never on a page-visible fetch (rule #14).
             const response = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Event Ticker',
                     url: `https://api.torn.com/v2/${path}`,
                     headers: {
                         'Accept': 'application/json',

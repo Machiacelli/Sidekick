@@ -24,6 +24,16 @@ Sidekick modules live in one of two places:
 | [Travel, Utility & Reminders](https://machiacelli.github.io/Sidekick/#travel-utility-reminders) | Travel Blocker, Flight Tracker, Time on Tab, Refill Blocker, Racing Notifier, Mission Tracker, Book Notifier, Event Notifier, Chat Alert, Chat Popout, Random Target, Easter Egg Helper, Halloween Helper, Christmas Helper, Bug Reporter |
 | [Privacy Policy](https://machiacelli.github.io/Sidekick/#privacy) | How Sidekick stores data, handles your Torn API key, and which third-party services its features may contact |
 
+## API Monitor
+
+📊 **Torn API Monitor**
+
+Where to find it: Sidekick → Settings → API → API Monitor · Opens in a separate tab
+
+See how Sidekick uses the Torn API. The monitor shows how many requests are being made, which modules are making them, and how much of the shared request limit is currently being used.
+
+It also shows requests waiting in the queue, recent API activity, and whether requests were served from cache, retried or failed. The information updates automatically every two seconds.
+
 ## Settings locations at a glance
 
 * **Settings** — open the Sidekick sidebar → gear (Settings) → tabs: Personal, Gym, Economy, Utility, Reminders, Crimes, War, Missions, Events, Medical, Mugging, Merits

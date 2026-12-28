@@ -270,7 +270,7 @@ const CrimeNotifierModule = {
         // into a page-visible URL whenever the background proxy failed —
         // exactly the thing the proxy exists to prevent. Fail explicitly now;
         // callers already degrade gracefully (skip the check this tick).
-        const response = await chrome.runtime.sendMessage({ action: 'proxyFetch', url });
+        const response = await chrome.runtime.sendMessage({ action: 'proxyFetch', module: 'Crime Notifier', url });
         if (response && response.success) return response.data;
         throw new Error(response?.error || 'Background fetch failed');
     },

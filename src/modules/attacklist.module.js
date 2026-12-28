@@ -749,7 +749,7 @@
                 // a page-visible URL / DevTools network log.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Attacklist',
                         url: `https://api.torn.com/user/${target.id}?selections=basic,profile&comment=SidekickAttackList&key=${encodeURIComponent(apiKey)}`,
                     }, (r) => resolve(r));
                 });

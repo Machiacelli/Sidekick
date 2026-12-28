@@ -1131,6 +1131,28 @@
     // === CORE MODULE EXPORT ===
     const CoreModule = {
         STORAGE_KEYS,
+        // All Torn API HTTP traffic from content scripts must use the background
+        // gateway. This response adapter preserves the familiar fetch interface.
+        async tornFetch(url, options = {}, meta = {}) {
+            const response = await chrome.runtime.sendMessage({
+                action: 'proxyFetch', module: 'Core', url, method: options.method || 'GET',
+                headers: options.headers || {}, body: options.body,
+                timeout: options.timeout, module: meta.module || 'Unattributed',
+                priority: meta.priority, trigger: meta.trigger || 'module-fetch',
+                reason: meta.reason || ''
+            });
+            if (!response?.success) {
+                const error = new Error(response?.error || 'Torn API request failed');
+                error.status = response?.status;
+                throw error;
+            }
+            const payload = response.data;
+            const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
+            return {
+                ok: true, status: response.status || 200, statusText: response.statusText || 'OK',
+                headers: new Headers(), json: async () => payload, text: async () => text
+            };
+        },
         NotificationSystem,
         ChromeStorage,
         SafeMessageSender,

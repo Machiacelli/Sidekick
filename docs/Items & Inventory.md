@@ -4,7 +4,7 @@
 
 📦 **Inventory Sorter**
 
-Where to find it: no settings toggle — activates automatically on the items page · Requires your Torn API key (shows a warning otherwise)
+Where to find it: no settings toggle — activates automatically · Runs on the inventory page · Requires your Torn API key
 
 Adds **SORT** and **WORTH** buttons next to the items page title. SORT cycles the current item category between highest-value-first, lowest-value-first, and Torn's default order. WORTH sums the total market value of every item in the category and displays it. Uses live market values from the Torn API. (Sort needs all items in the category loaded first — Sidekick auto-scrolls to load them for you.)
 
@@ -20,7 +20,7 @@ Adds one-click loadout-change buttons next to the loadouts title on the items pa
 
 🔒 **Locked Items Manager**
 
-Where to find it: Settings → Personal → Locked Items (toggleable from the toolbar popup) · Off by default · Runs on the items page (and market pages)
+Where to find it: Settings → Personal → Locked Items (toggleable from the toolbar popup) · Off by default · Runs on inventory, item market, bazaar, stores and faction armoury
 
 Lock specific inventory items so you can't trade or sell them by accident — Sidekick blocks the confirmation. Manage locks from its own panel; locked items are visually marked. Your lock list is saved separately from the toggle (97+ items can be locked), and can be imported/exported via Settings → Export Data.
 

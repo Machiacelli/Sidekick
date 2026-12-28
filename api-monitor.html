@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sidekick — Torn API Monitor</title>
+  <link rel="stylesheet" href="api-monitor.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">SIDEKICK / SYSTEM</p><h1>Torn API Monitor</h1><p class="muted">Global request activity across all Sidekick tabs.</p></div>
+      <div class="live"><span></span> LIVE · 2s refresh</div>
+    </header>
+    <section class="metrics">
+      <article class="metric"><span>Rolling usage</span><strong id="usage">— / 90</strong><div class="track"><i id="usage-bar"></i></div><small id="capacity">Waiting for data</small><small id="queue-depth">Queue: 0 · Active: 0/8</small></article>
+      <article class="metric"><span>Requests dispatched</span><strong id="dispatched">—</strong><small>Since monitor statistics began</small></article>
+      <article class="metric"><span>Cache hits</span><strong id="cache-hits">—</strong><small id="cache-rate">In-memory response cache</small></article>
+      <article class="metric"><span>Deduplicated</span><strong id="dedup-hits">—</strong><small>Concurrent identical requests</small></article>
+      <article class="metric"><span>Retries</span><strong id="retries">—</strong><small>Network / server recovery attempts</small></article>
+      <article class="metric"><span>Errors</span><strong id="errors">—</strong><small>Failed HTTP / network attempts</small></article>
+    </section>
+    <section class="panel"><div class="panel-head"><h2>Requests by module · last 60 seconds</h2><span id="updated" class="muted">—</span></div><div id="modules" class="module-list"><p class="muted">Waiting for requests…</p></div></section>
+    <section class="panel"><div class="panel-head"><h2>Queued / deferred requests</h2><span class="muted">Priority ordered · no requests silently discarded</span></div><div class="table-wrap"><table><thead><tr><th>Waiting</th><th>Module</th><th>Endpoint</th><th>Priority</th><th>Trigger / reason</th></tr></thead><tbody id="queued"><tr><td colspan="5" class="muted">No queued requests.</td></tr></tbody></table></div></section>
+    <section class="panel"><div class="panel-head"><h2>Recent request activity</h2><span class="muted">Most recent first</span></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Module</th><th>Endpoint</th><th>Priority</th><th>Trigger / reason</th><th>Duration</th><th>Status</th></tr></thead><tbody id="requests"><tr><td colspan="7" class="muted">Waiting for requests…</td></tr></tbody></table></div></section>
+    <footer class="muted">Only requests dispatched through Sidekick's background Torn API gateway are represented. API keys and authorization headers are never displayed.</footer>
+  </main>
+  <script src="api-monitor.js"></script>
+</body>
+</html>

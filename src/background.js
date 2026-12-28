@@ -7,124 +7,295 @@
 // Remove the retired secondary-key setting from existing installations.
 chrome.storage.local.remove('sidekick_secondary_api_key');
 
-// API Cache Manager - Prevents rate limiting by caching responses and deduplicating requests
-const apiCache = {
-    cache: new Map(),
-    pendingRequests: new Map(),
+// Global Torn API request manager. The ledger records every dispatched HTTP
+// request (including failed attempts) and uses a true rolling 60-second window.
+// Only Torn API hosts are subject to Torn's shared 90-request ceiling.
+const tornRequestManager = (() => {
+    const LIMIT = 90;
+    const WINDOW_MS = 60_000;
+    const LEDGER_KEY = 'sidekick_torn_request_ledger_v1';
+    const STATS_KEY = 'sidekick_torn_request_stats_v1';
+    let timestamps = [];
+    let records = [];
+    let initialized = false;
+    let initPromise = null;
+    let reservationChain = Promise.resolve();
+    const pending = new Map();
+    const cache = new Map();
+    let totals = { dispatched: 0, logicalRequests: 0, cacheHits: 0, dedupHits: 0, errors: 0, retries: 0 };
 
-    // Cache TTL (Time To Live) in milliseconds for different data types
-    TTL: {
-        personalstats: 30000,   // 30 seconds - changes frequently with actions
-        cooldowns: 15000,       // 15 seconds - time-sensitive
-        bars: 30000,            // 30 seconds - changes with actions
-        logs: 60000,            // 60 seconds - historical data
-        refills: 300000,        // 5 minutes - only changes once per day
-        profile: 300000,        // 5 minutes - rarely changes
-        items: 60000,           // 60 seconds - inventory changes
-        money: 60000,           // 60 seconds - bank/wallet changes
-        company: 300000,        // 5 minutes - company data rarely changes
-        // Pseudo-selections consumed by the Todo List module (see
-        // makeActualApiCall). Aligned with the shortest real selection they
-        // travel with; the day-stamped cache key in handleTornApiCall is what
-        // really prevents a snapshot from one UTC day leaking into the next.
-        xanaxDayStart: 15000,
-        cityItemsBoughtDayStart: 15000
-    },
+    async function init() {
+        if (initialized) return;
+        if (!initPromise) initPromise = (async () => {
+            try {
+                const stored = await chrome.storage.local.get([LEDGER_KEY, STATS_KEY]);
+                const now = Date.now();
+                timestamps = (stored[LEDGER_KEY] || []).filter(t => Number.isFinite(t) && now - t < WINDOW_MS);
+                records = (stored[STATS_KEY]?.records || []).filter(r => now - r.timestamp < 24 * 60 * 60_000).slice(-2000);
+                totals = { ...totals, ...(stored[STATS_KEY]?.totals || {}) };
+            } catch (e) { console.warn('Torn request ledger restore failed:', e); }
+            initialized = true;
+        })();
+        await initPromise;
+    }
 
-    // Generate unique cache key from request parameters
-    getCacheKey(apiKey, selections, endpoint) {
-        // Sort selections for consistent cache keys
-        const sortedSelections = Array.isArray(selections) ? selections.sort().join(',') : selections;
-        return `${apiKey}:${endpoint}:${sortedSelections}`;
-    },
+    const isTornUrl = url => {
+        try { return new URL(url).hostname === 'api.torn.com'; }
+        catch { return false; }
+    };
 
-    // Get cached data if still valid
-    get(cacheKey) {
-        const cached = this.cache.get(cacheKey);
-        if (!cached) return null;
+    function priorityFor(url, explicit, moduleName = '') {
+        if (explicit) return String(explicit).toLowerCase();
+        const path = (() => { try { return new URL(url).pathname; } catch { return ''; } })();
+        const module = String(moduleName).toLowerCase();
+        if (/auctionhouse/.test(path) || /auction tracker/.test(module)) return 'critical';
+        if (/racing/.test(path) || /racing notifier|timer|attack/.test(module)) return 'high';
+        if (/personalstats|battlestats|cooldowns/.test(path)) return 'normal';
+        if (/trade assistant|book planner/.test(module)) return 'low';
+        return 'normal';
+    }
 
-        // Check if cache is still valid based on TTL
-        const maxTTL = this.getMaxTTL(cached.selections);
-        const age = Date.now() - cached.timestamp;
+    function defaultCacheTtl(url, method) {
+        if (method !== 'GET') return 0;
+        let parsed; try { parsed = new URL(url); } catch { return 0; }
+        const path = parsed.pathname;
+        const selections = (parsed.searchParams.get('selections') || '').split(',');
+        if (/\/user\/missions/.test(path)) return 0; // Reward rotation is timestamp-driven.
+        if (selections.includes('personalstats')) return 15000;
+        if (selections.includes('cooldowns')) return 10000;
+        if (selections.includes('bars')) return 15000;
+        if (selections.includes('log') || selections.includes('logs')) return 60000;
+        if (selections.includes('refills')) return 300000;
+        if (selections.includes('items')) return 30000;
+        if (selections.includes('profile')) return 30000;
+        if (selections.includes('money')) return 30000;
+        if (/personalstats/.test(path)) return 15000;
+        if (/\/user\/log$/.test(path)) return 60000;
+        if (/\/user\/items$/.test(path)) return 30000;
+        if (/\/market\/auctionhouse/.test(path)) return 5000;
+        if (/\/racing\/races$/.test(path)) return 15000;
+        if (/\/racing\/timestamp$/.test(path)) return 60000;
+        if (/\/racing\//.test(path) && /\/race$/.test(path)) return 30000;
+        if (/\/user\/cooldowns/.test(path)) return 10000;
+        if (/\/user\/battlestats/.test(path)) return 60000;
+        if (/\/user\/inventory/.test(path)) return 30000;
+        if (/\/user\/profile/.test(path)) return 30000;
+        if (/\/company\//.test(path)) return 300000;
+        return 0;
+    }
 
-        if (age > maxTTL) {
-            console.log(`🗑️ Cache expired for ${cacheKey} (age: ${age}ms, max: ${maxTTL}ms)`);
-            this.cache.delete(cacheKey);
-            return null;
-        }
-
-        console.log(`✅ Cache hit for ${cacheKey} (age: ${age}ms, max: ${maxTTL}ms)`);
-        return cached.data;
-    },
-
-    // Store data in cache with timestamp
-    set(cacheKey, data, selections) {
-        this.cache.set(cacheKey, {
-            data,
-            selections,
-            timestamp: Date.now()
+    async function persist() {
+        await chrome.storage.local.set({
+            [LEDGER_KEY]: timestamps,
+            [STATS_KEY]: { totals, records: records.slice(-2000) }
         });
-        console.log(`💾 Cached data for ${cacheKey}`);
-    },
+    }
 
-    // Get the shortest TTL among requested selections
-    getMaxTTL(selections) {
-        if (!Array.isArray(selections)) {
-            selections = [selections];
-        }
+    const queue = [];
+    let draining = false;
+    let drainTimer = null;
+    let activeRequests = 0;
+    let blockedUntil = 0;
+    const MAX_CONCURRENCY = 8;
+    const priorityRank = value => ({ critical: 0, high: 1, normal: 2, low: 3 }[String(value || 'normal').toLowerCase()] ?? 2);
 
-        let minTTL = 30000; // Default 30 seconds
-        for (const selection of selections) {
-            if (this.TTL[selection] && this.TTL[selection] < minTTL) {
-                minTTL = this.TTL[selection];
+    function scheduleDrain() {
+        if (draining) return;
+        draining = true;
+        (async () => {
+            try {
+                while (queue.length) {
+                    const now = Date.now();
+                    timestamps = timestamps.filter(t => now - t < WINDOW_MS);
+                    if (blockedUntil > now) {
+                        await new Promise(resolve => { drainTimer = setTimeout(resolve, Math.max(50, blockedUntil - now)); });
+                        drainTimer = null;
+                        continue;
+                    }
+                    if (activeRequests >= MAX_CONCURRENCY) {
+                        await new Promise(resolve => { drainTimer = setTimeout(resolve, 50); });
+                        drainTimer = null;
+                        continue;
+                    }
+                    if (timestamps.length >= LIMIT) {
+                        const delay = Math.max(50, Math.min(...timestamps) + WINDOW_MS - now + 25);
+                        await new Promise(resolve => { drainTimer = setTimeout(resolve, delay); });
+                        drainTimer = null;
+                        continue;
+                    }
+                    // Aging prevents low-priority work from being starved by a
+                    // continuous stream of high-priority requests.
+                    queue.sort((a, b) => {
+                        const aRank = priorityRank(a.meta.priority) - Math.floor((now - a.enqueuedAt) / 30000);
+                        const bRank = priorityRank(b.meta.priority) - Math.floor((now - b.enqueuedAt) / 30000);
+                        return aRank - bRank || a.enqueuedAt - b.enqueuedAt;
+                    });
+                    const item = queue.shift();
+                    activeRequests++;
+                    timestamps.push(now);
+                    const parsed = (() => { try { const u = new URL(item.url); return u.pathname + u.search.replace(/([?&](?:key|api_key)=)[^&]*/gi, '$1[redacted]'); } catch { return 'unknown'; } })();
+                    const record = {
+                        timestamp: now,
+                        module: String(item.meta.module || 'Unattributed').slice(0, 80),
+                        endpoint: parsed,
+                        priority: priorityFor(item.url, item.meta.priority, item.meta.module),
+                        trigger: String(item.meta.trigger || 'proxyFetch').slice(0, 160),
+                        reason: String(item.meta.reason || '').slice(0, 200),
+                        status: 'dispatched'
+                    };
+                    records.push(record);
+                    totals.dispatched++;
+                    await persist();
+                    item.resolve(record);
+                }
+            } catch (error) {
+                while (queue.length) queue.shift().reject(error);
+            } finally {
+                draining = false;
+                if (queue.length) scheduleDrain();
             }
+        })();
+    }
+
+    async function reserve(url, meta) {
+        await init();
+        return new Promise((resolve, reject) => {
+            queue.push({ url, meta, resolve, reject, enqueuedAt: Date.now() });
+            scheduleDrain();
+        });
+    }
+
+    async function fetch(url, options = {}, meta = {}) {
+        if (!isTornUrl(url)) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), Number(meta.timeout) || 30000);
+            try { return await globalThis.fetch(url, { ...options, signal: options.signal || controller.signal }); }
+            finally { clearTimeout(timeoutId); }
         }
-        return minTTL;
-    },
-
-    // Deduplicate concurrent identical requests
-    async deduplicate(cacheKey, requestFn) {
-        // If an identical request is already in progress, wait for it
-        if (this.pendingRequests.has(cacheKey)) {
-            console.log(`🔄 Deduplicating concurrent request: ${cacheKey}`);
-            return await this.pendingRequests.get(cacheKey);
+        await init();
+        const method = String(options.method || 'GET').toUpperCase();
+        const requestKey = `${method}:${url}:${JSON.stringify(options.headers || {})}:${options.body || ''}`;
+        const cacheTtl = Number(meta.cacheTtl) || defaultCacheTtl(url, method);
+        totals.logicalRequests++;
+        meta = { ...meta, priority: priorityFor(url, meta.priority, meta.module) };
+        if (!meta.trigger) {
+            let comment = '';
+            try { comment = new URL(url).searchParams.get('comment') || ''; } catch { /* ignore */ }
+            meta.trigger = comment ? `api-comment:${comment}` : 'module-api-request';
         }
-
-        // Start new request and track it
-        const requestPromise = requestFn();
-        this.pendingRequests.set(cacheKey, requestPromise);
-
+        if (!meta.reason) meta.reason = `Torn API request from ${meta.module || 'unattributed module'}`;
+        if (method === 'GET' && cacheTtl > 0) {
+            const hit = cache.get(requestKey);
+            if (hit && Date.now() - hit.timestamp < cacheTtl) {
+                totals.cacheHits++;
+                persist().catch(() => {});
+                return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers: hit.headers });
+            }
+            if (hit) cache.delete(requestKey);
+        }
+        if (pending.has(requestKey)) {
+            totals.dedupHits++;
+            persist().catch(() => {});
+            const shared = await pending.get(requestKey);
+            return new Response(shared.body, { status: shared.status, statusText: shared.statusText, headers: shared.headers });
+        }
+        const task = (async () => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const record = await reserve(url, meta);
+                const startedAt = Date.now();
+                let retry = false;
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), Number(meta.timeout) || 30000);
+                    let response;
+                    try { response = await globalThis.fetch(url, { ...options, signal: options.signal || controller.signal }); }
+                    finally { clearTimeout(timeoutId); }
+                    const body = await response.clone().text();
+                    record.status = response.status;
+                    record.durationMs = Date.now() - startedAt;
+                    if (response.status === 429) {
+                        const retryAfter = Number(response.headers.get('Retry-After'));
+                        blockedUntil = Math.max(blockedUntil, Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000));
+                    }
+                    if (!response.ok) totals.errors++;
+                    if (response.status >= 500 && method === 'GET' && attempt === 0) {
+                        totals.retries++;
+                        retry = true;
+                        returnAfterRetry: {
+                            activeRequests = Math.max(0, activeRequests - 1);
+                            await persist();
+                            scheduleDrain();
+                            await new Promise(resolve => setTimeout(resolve, 500));
+                        }
+                        continue;
+                    }
+                    if (response.ok && method === 'GET' && cacheTtl > 0) {
+                        cache.set(requestKey, { timestamp: Date.now(), body, status: response.status, statusText: response.statusText, headers: [...response.headers] });
+                    while (cache.size > 500) cache.delete(cache.keys().next().value);
+                    }
+                    return { body, status: response.status, statusText: response.statusText, headers: [...response.headers] };
+                } catch (error) {
+                    record.status = 'network-error';
+                    record.durationMs = Date.now() - startedAt;
+                    totals.errors++;
+                    if (method === 'GET' && attempt === 0) {
+                        totals.retries++;
+                        retry = true;
+                        activeRequests = Math.max(0, activeRequests - 1);
+                        await persist();
+                        scheduleDrain();
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                        continue;
+                    }
+                    throw error;
+                } finally {
+                    if (!retry) {
+                        activeRequests = Math.max(0, activeRequests - 1);
+                        await persist();
+                        scheduleDrain();
+                    }
+                }
+            }
+            throw new Error('Torn API request failed after retry');
+        })();
+        pending.set(requestKey, task);
         try {
-            const result = await requestPromise;
-            return result;
-        } finally {
-            // Clean up pending request tracker
-            this.pendingRequests.delete(cacheKey);
-        }
-    },
+            const result = await task;
+            return new Response(result.body, { status: result.status, statusText: result.statusText, headers: result.headers });
+        } finally { pending.delete(requestKey); }
+    }
 
-    // Clear all cached data
-    clear() {
-        console.log('🗑️ Clearing API cache');
-        this.cache.clear();
-        this.pendingRequests.clear();
-    },
-
-    // Get cache statistics for debugging
-    getStats() {
+    async function snapshot() {
+        await init();
+        const now = Date.now();
+        timestamps = timestamps.filter(t => now - t < WINDOW_MS);
+        const recent = records.filter(r => now - r.timestamp < WINDOW_MS);
         return {
-            cacheSize: this.cache.size,
-            pendingRequests: this.pendingRequests.size,
-            cacheKeys: Array.from(this.cache.keys())
+            limit: LIMIT, windowMs: WINDOW_MS, used: timestamps.length,
+            available: Math.max(0, LIMIT - timestamps.length),
+            queued: queue.length,
+            cacheEntries: cache.size,
+            inFlight: pending.size,
+            active: activeRequests,
+            maxConcurrency: MAX_CONCURRENCY,
+            blockedUntil: blockedUntil || null,
+            nextCapacityAt: timestamps.length >= LIMIT ? Math.min(...timestamps) + WINDOW_MS : null,
+            totals: { ...totals },
+            cacheHitRate: totals.logicalRequests ? totals.cacheHits / totals.logicalRequests : 0,
+            queuedRequests: queue.map(item => ({
+                module: String(item.meta.module || 'Unattributed'),
+                endpoint: (() => { try { const u = new URL(item.url); return u.pathname + u.search.replace(/([?&](?:key|api_key)=)[^&]*/gi, '$1[redacted]'); } catch { return 'unknown'; } })(),
+                priority: priorityFor(item.url, item.meta.priority, item.meta.module),
+                trigger: item.meta.trigger || 'module-api-request',
+                reason: item.meta.reason || '',
+                queuedAt: item.enqueuedAt
+            })),
+            records: recent.slice(-250).reverse(),
+            byModule: recent.reduce((acc, r) => { acc[r.module] = (acc[r.module] || 0) + 1; return acc; }, {})
         };
     }
-};
-
-// Target activity is deliberately cached for one minute. This keeps attack
-// page navigation responsive without spending repeated Torn API requests.
-const attackOnlineStatusCache = new Map();
-const attackOnlineStatusPending = new Map();
-const ATTACK_ONLINE_STATUS_TTL = 60_000;
+    return { fetch, snapshot, isTornUrl };
+})();
 
 // Extension installation/update handler
 chrome.runtime.onInstalled.addListener((details) => {
@@ -170,6 +341,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         try {
             r = { ...request };
             if (r.apiKey) r.apiKey = '[redacted]';
+            if (typeof r.url === 'string') r.url = r.url.replace(/([?&](?:key|api_key)=)[^&]*/gi, '$1[redacted]');
             if (r.body) {
                 let parsed;
                 try { parsed = JSON.parse(r.body); } catch (_) { parsed = null; }
@@ -206,6 +378,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 .then(() => sendResponse({ success: true }))
                 .catch(error => sendResponse({ success: false, error: error.message }));
             return true; // async
+
+        case 'openTornApiMonitor':
+            chrome.tabs.create({ url: chrome.runtime.getURL('api-monitor.html') });
+            sendResponse({ success: true });
+            break;
+
+        case 'getTornApiMonitor':
+            tornRequestManager.snapshot().then(data => sendResponse({ success: true, data })).catch(error => sendResponse({ success: false, error: error.message }));
+            return true;
 
         case 'fetchTornApi':
             // Handle Torn API calls from content scripts (avoids CORS)
@@ -272,18 +453,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             // Cross-origin fetch proxy for content scripts. Existing callers
             // receive JSON, while Cracking requests plain text.
             (async () => {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), request.timeout || 30000);
                 try {
                     const method = request.method || 'GET';
                     const fetchOptions = {
                         method,
-                        headers: request.headers || {},
-                        signal: controller.signal
+                        headers: request.headers || {}
                     };
                     if (request.body && method !== 'GET' && method !== 'HEAD') fetchOptions.body = request.body;
 
-                    const response = await fetch(request.url, fetchOptions);
+                    const response = await tornRequestManager.fetch(request.url, fetchOptions, { module: request.module, priority: request.priority, trigger: request.trigger, reason: request.reason, cacheTtl: request.cacheTtl, timeout: request.timeout });
                     const responseText = await response.text();
                     if (!response.ok) {
                         // Attach status + raw body so API-style callers can surface
@@ -328,8 +506,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                             : undefined
                     };
                     sendResponse(errorResponse);
-                } finally {
-                    clearTimeout(timeoutId);
                 }
             })();
             return true;
@@ -352,38 +528,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 // Handle Torn API calls from content scripts (avoids CORS issues)
 async function handleTornApiCall(request) {
-    const { apiKey, selections, userId, endpoint: requestEndpoint } = request;
-
-    if (!apiKey) {
-        return { success: false, error: 'No API key provided' };
-    }
-
-    // Determine the API endpoint
+    const { apiKey, selections = [], userId, endpoint: requestEndpoint } = request;
+    if (!apiKey) return { success: false, error: 'No API key provided' };
     const endpoint = requestEndpoint || (userId ? `user/${userId}` : 'user');
-
-    // Day-start snapshots (xanaxDayStart / cityItemsBoughtDayStart) are only
-    // valid for the UTC day they were requested on. If such a response is
-    // cached shortly before midnight and re-served shortly after, the module
-    // would stamp yesterday's boundary value as today's baseline — crediting
-    // yesterday's doses to today's counter. Bind the cache key to the current
-    // UTC day so every new Torn day starts with a fresh snapshot fetch.
-    const utcDaySensitive = Array.isArray(selections) && (
-        selections.includes('xanaxDayStart') || selections.includes('cityItemsBoughtDayStart')
-    );
-    const cacheKey = utcDaySensitive
-        ? apiCache.getCacheKey(apiKey, selections, endpoint) + ':' + new Date().toISOString().slice(0, 10)
-        : apiCache.getCacheKey(apiKey, selections, endpoint);
-    const cached = apiCache.get(cacheKey);
-    if (cached) return cached;
-
-    const result = await apiCache.deduplicate(cacheKey, async () => {
-        console.log('🔍 Background: Making fresh API call:', { endpoint, selections });
-        const r = await makeActualApiCall(apiKey, selections, endpoint);
-        if (r.success) apiCache.set(cacheKey, r, selections);
-        return r;
+    return makeActualApiCall(apiKey, selections, endpoint, {
+        module: request.module || (selections.includes('xanaxDayStart') || selections.includes('cityItemsBoughtDayStart') ? 'Todo List' : 'Background API'),
+        priority: request.priority,
+        trigger: request.trigger || 'fetchTornApi',
+        reason: request.reason || `Selections: ${selections.join(', ')}`
     });
-
-    return result;
 }
 
 async function handleAttackOnlineStatus(request) {
@@ -392,55 +545,32 @@ async function handleAttackOnlineStatus(request) {
     if (!apiKey) return { success: false, error: 'No API key provided' };
     if (!/^\d+$/.test(userId)) return { success: false, error: 'Invalid target user ID' };
 
-    const cacheKey = `${apiKey}:${userId}`;
-    const cached = attackOnlineStatusCache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < ATTACK_ONLINE_STATUS_TTL) {
-        return { ...cached.result, cached: true };
-    }
-
-    if (attackOnlineStatusPending.has(cacheKey)) return attackOnlineStatusPending.get(cacheKey);
-
-    const pending = (async () => {
-        const url = `https://api.torn.com/v2/user/${userId}/profile?key=${encodeURIComponent(apiKey)}&comment=SidekickAttackStatus`;
-        const response = await fetch(url, {
-            method: 'GET',
-            headers: { 'User-Agent': 'Sidekick Chrome Extension' }
-        });
-        if (!response.ok) {
-            const result = { success: false, error: `Torn API request failed (${response.status})` };
-            attackOnlineStatusCache.set(cacheKey, { result, timestamp: Date.now() });
-            return result;
-        }
-
-        const data = await response.json();
-        if (data.error) {
-            const result = { success: false, error: data.error.error || data.error.message || 'Torn API error' };
-            attackOnlineStatusCache.set(cacheKey, { result, timestamp: Date.now() });
-            return result;
-        }
-
-        const status = data.profile?.last_action?.status;
-        if (!status) {
-            const result = { success: false, error: 'Torn API profile did not include last_action.status' };
-            attackOnlineStatusCache.set(cacheKey, { result, timestamp: Date.now() });
-            return result;
-        }
-        const result = { success: true, status, name: data.profile?.name || '', cached: false };
-        attackOnlineStatusCache.set(cacheKey, { result, timestamp: Date.now() });
-        return result;
-    })();
-
-    attackOnlineStatusPending.set(cacheKey, pending);
     try {
-        return await pending;
-    } finally {
-        attackOnlineStatusPending.delete(cacheKey);
+        const url = `https://api.torn.com/v2/user/${userId}/profile?key=${encodeURIComponent(apiKey)}&comment=SidekickAttackStatus`;
+        const response = await tornRequestManager.fetch(url, {
+            method: 'GET', headers: { 'User-Agent': 'Sidekick Chrome Extension' }
+        }, { module: request.module || 'Attack Online Status', priority: 'high', trigger: 'attack-status-check', cacheTtl: 60000 });
+        const data = await response.json();
+        if (!response.ok || data.error) {
+            return { success: false, error: data.error?.error || data.error?.message || `Torn API request failed (${response.status})` };
+        }
+        const status = data.profile?.last_action?.status;
+        if (!status) return { success: false, error: 'Torn API profile did not include last_action.status' };
+        return { success: true, status, name: data.profile?.name || '', cached: false };
+    } catch (error) {
+        return { success: false, error: error.message };
     }
 }
 
 
 // Actual API call implementation (extracted from handleTornApiCall)
-async function makeActualApiCall(apiKey, selections, endpoint) {
+async function makeActualApiCall(apiKey, selections, endpoint, requestMeta = {}) {
+    const managedTornFetch = (url, options = {}) => tornRequestManager.fetch(url, options, {
+        module: requestMeta.module || 'Background API',
+        priority: requestMeta.priority,
+        trigger: requestMeta.trigger || 'fetchTornApi',
+        reason: requestMeta.reason || `Endpoint: ${endpoint}`
+    });
 
     // Helper: throw an Error that carries Torn's numeric API error code.
     function throwTornError(msg, code) {
@@ -520,7 +650,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('personalstats')) {
             console.log('📊 Background: Fetching personal stats...');
             try {
-                const statsResponse = await fetch(`https://api.torn.com/${endpoint}?selections=personalstats&key=${apiKey}`, {
+                const statsResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=personalstats&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -565,7 +695,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
                 todayUtcStart.setUTCHours(0, 0, 0, 0);
                 const beforeTodayUtc = Math.floor(todayUtcStart.getTime() / 1000) - 1;
 
-                const baselineResponse = await fetch(
+                const baselineResponse = await managedTornFetch(
                     `https://api.torn.com/v2/user/personalstats?stat=xantaken&timestamp=${beforeTodayUtc}&key=${apiKey}`,
                     {
                         method: 'GET',
@@ -603,7 +733,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
                 const todayUtcStart = new Date();
                 todayUtcStart.setUTCHours(0, 0, 0, 0);
                 const beforeTodayUtc = Math.floor(todayUtcStart.getTime() / 1000) - 1;
-                const baselineResponse = await fetch(
+                const baselineResponse = await managedTornFetch(
                     `https://api.torn.com/v2/user/personalstats?stat=cityitemsbought&timestamp=${beforeTodayUtc}&key=${apiKey}`,
                     {
                         method: 'GET',
@@ -636,7 +766,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('cooldowns')) {
             console.log('⏰ Background: Fetching cooldowns...');
             try {
-                const cooldownResponse = await fetch(`https://api.torn.com/${endpoint}?selections=cooldowns&key=${apiKey}`, {
+                const cooldownResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=cooldowns&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -668,7 +798,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('money')) {
             console.log('💰 Background: Fetching money data (includes bank investment)...');
             try {
-                const moneyResponse = await fetch(`https://api.torn.com/${endpoint}?selections=money&key=${apiKey}`, {
+                const moneyResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=money&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -700,7 +830,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('bars')) {
             console.log('📊 Background: Fetching bars...');
             try {
-                const barsResponse = await fetch(`https://api.torn.com/${endpoint}?selections=bars&key=${apiKey}`, {
+                const barsResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=bars&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -732,7 +862,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('logs')) {
             console.log('📋 Background: Fetching logs...');
             try {
-                const logResponse = await fetch(`https://api.torn.com/${endpoint}?selections=log&key=${apiKey}`, {
+                const logResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=log&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -764,7 +894,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('refills')) {
             console.log('💊 Background: Fetching refills...');
             try {
-                const refillsResponse = await fetch(`https://api.torn.com/${endpoint}?selections=refills&key=${apiKey}`, {
+                const refillsResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=refills&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -796,7 +926,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('items')) {
             console.log('📦 Background: Fetching items from torn endpoint...');
             try {
-                const itemsResponse = await fetch(`https://api.torn.com/${endpoint}?selections=items&key=${apiKey}`, {
+                const itemsResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=items&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -825,7 +955,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (selections.includes('profile')) {
             console.log('👤 Background: Fetching profile...');
             try {
-                const profileResponse = await fetch(`https://api.torn.com/${endpoint}?selections=profile&key=${apiKey}`, {
+                const profileResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?selections=profile&key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -859,7 +989,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
         if (endpoint.startsWith('company/')) {
             console.log('🏢 Background: Fetching company data...');
             try {
-                const companyResponse = await fetch(`https://api.torn.com/${endpoint}?key=${apiKey}`, {
+                const companyResponse = await managedTornFetch(`https://api.torn.com/${endpoint}?key=${apiKey}`, {
                     method: 'GET',
                     headers: {
                         'User-Agent': 'Sidekick Chrome Extension Background'
@@ -908,7 +1038,7 @@ async function makeActualApiCall(apiKey, selections, endpoint) {
             );
             try {
                 const genSel = selections?.length ? `&selections=${selections.join(',')}` : '';
-                const genResponse = await fetch(
+                const genResponse = await managedTornFetch(
                     `https://api.torn.com/${endpoint}?key=${apiKey}${genSel}`,
                     { method: 'GET', headers: { 'User-Agent': 'Sidekick Chrome Extension Background' } }
                 );

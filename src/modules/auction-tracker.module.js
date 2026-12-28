@@ -475,7 +475,7 @@
             const path = `market/${itemId}/auctionhouse?${params.join('&')}`;
             const response = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Auction Tracker',
                     url: `https://api.torn.com/v2/${path}`,
                     headers: {
                         'Accept': 'application/json',
@@ -521,7 +521,7 @@
 
             const response = await new Promise((resolve) => {
                 chrome.runtime.sendMessage({
-                    action: 'proxyFetch',
+                    action: 'proxyFetch', module: 'Auction Tracker',
                     url: url,
                     headers: {
                         'Accept': 'application/json',
@@ -992,6 +992,7 @@
 
             if (this._win && document.contains(this._win)) {
                 this._renderList();
+                this._startApiPoll();
             } else {
                 await this.open();
             }
@@ -1140,6 +1141,7 @@
             delete this._listings[listingId];
             this._saveState();
             this._renderList();
+            if (!this._getLiveTrackedItemIds().length) this._stopApiPoll();
             document.getElementById(listingId)?.classList.remove('ska-tracked-row');
         },
 
@@ -1233,47 +1235,48 @@
         // (any auction the user clicked on) get live price/time updates without
         // the user needing to be on amarket.php. Runs in every tab; storage sync
         // propagates changes across tabs.
+        _apiPollCursor: 0,
+        _apiPollBatchSize: 10,
+
+        _getLiveTrackedItemIds() {
+            const ids = new Set();
+            for (const listing of Object.values(this._listings || {})) {
+                if (listing.sold || listing.saleResolved || !listing.itemId) continue;
+                ids.add(String(listing.itemId));
+            }
+            return [...ids];
+        },
+
+        async _pollTrackedMarketBatch() {
+            const ids = this._getLiveTrackedItemIds();
+            if (!ids.length) {
+                this._stopApiPoll();
+                return;
+            }
+            const start = this._apiPollCursor % ids.length;
+            const batch = [];
+            for (let i = 0; i < Math.min(this._apiPollBatchSize, ids.length); i++) {
+                batch.push(ids[(start + i) % ids.length]);
+            }
+            this._apiPollCursor = (start + batch.length) % ids.length;
+            for (const itemId of batch) {
+                try {
+                    const entries = await this._fetchMarketAuctionhouse(itemId);
+                    if (entries !== null) await this._applyMarketAuctionhouse(entries);
+                } catch (e) {
+                    console.warn(`🏷️ [AuctionTracker] Market poll failed for item ${itemId}:`, e.message);
+                }
+            }
+        },
+
+        // Live market requests are only scheduled while tracked listings need
+        // them. A rotating batch prevents a fixed first-N cap from starving
+        // listings later in the collection.
         _startApiPoll() {
             this._stopApiPoll();
-            this._apiPollTimer = setInterval(async () => {
-                if (Object.keys(this._listings || {}).length === 0) return;
-                try {
-                    // Fetch per tracked item so each listing gets targeted
-                    // market data instead of hoping it appears in a random
-                    // 100-entry sample of the whole auction house.
-                    const seenItemIds = new Set();
-                    for (const [id, l] of Object.entries(this._listings)) {
-                        if (l.sold || l.saleResolved) continue;
-                        if (!l.itemId) continue;
-                        if (seenItemIds.has(l.itemId)) continue;
-                        seenItemIds.add(l.itemId);
-                        try {
-                            const entries = await this._fetchMarketAuctionhouse(l.itemId);
-                            if (entries !== null) await this._applyMarketAuctionhouse(entries);
-                        } catch (e) {
-                            console.warn(`🏷️ [AuctionTracker] Market poll failed for item ${l.itemId}:`, e.message);
-                        }
-                    }
-                } catch (e) {
-                    console.warn('🏷️ [AuctionTracker] Market auctionhouse poll failed:', e.message);
-                }
-            }, API_POLL_MS);
-            // Kick off an immediate first poll so data isn't stale for a full minute
-            (async () => {
-                const seenItemIds = new Set();
-                for (const [id, l] of Object.entries(this._listings || {})) {
-                    if (l.sold || l.saleResolved) continue;
-                    if (!l.itemId) continue;
-                    if (seenItemIds.has(l.itemId)) continue;
-                    seenItemIds.add(l.itemId);
-                    try {
-                        const entries = await this._fetchMarketAuctionhouse(l.itemId);
-                        if (entries !== null) await this._applyMarketAuctionhouse(entries);
-                    } catch (e) {
-                        console.warn(`🏷️ [AuctionTracker] Initial market poll failed for item ${l.itemId}:`, e.message);
-                    }
-                }
-            })();
+            if (!this._getLiveTrackedItemIds().length) return;
+            this._pollTrackedMarketBatch();
+            this._apiPollTimer = setInterval(() => this._pollTrackedMarketBatch(), API_POLL_MS);
         },
         _stopApiPoll() {
             if (this._apiPollTimer) { clearInterval(this._apiPollTimer); this._apiPollTimer = null; }

@@ -18,6 +18,7 @@ const BookNotifierModule = {
 
     pollTimer: null,
     countdownTimer: null,
+    lastSuccessfulCheckAt: 0,
     observer: null,
     activeBooks: null,
 
@@ -84,14 +85,38 @@ const BookNotifierModule = {
     startPolling() {
         this.stopPolling();
         this.checkBooks();
-        this.pollTimer = setInterval(() => this.checkBooks(), this.checkIntervalMinutes * 60 * 1000);
     },
 
     stopPolling() {
         if (this.pollTimer) {
-            clearInterval(this.pollTimer);
+            clearTimeout(this.pollTimer);
             this.pollTimer = null;
         }
+    },
+
+    scheduleNextRefresh(retryDelayMs = null) {
+        this.stopPolling();
+        if (!this.isEnabled) return;
+        const now = Math.floor(Date.now() / 1000);
+        const allExpiries = (this.activeBooks || [])
+            .map(book => Number(book.expires_at))
+            .filter(value => Number.isFinite(value) && value > 0)
+            .sort((a, b) => a - b);
+        const expiredStillListed = allExpiries.some(value => value <= now);
+        const expiries = allExpiries.filter(value => value > now);
+        // When timestamps are available, sleep until the earliest reward
+        // rotation. If no timestamp is supplied, use the configured fallback.
+        const delay = retryDelayMs !== null
+            ? retryDelayMs
+            : expiredStillListed
+                ? 30000
+                : expiries.length
+                    ? Math.max(1000, (expiries[0] - now) * 1000 + 1000)
+                    : Math.max(1, this.checkIntervalMinutes) * 60 * 1000;
+        this.pollTimer = setTimeout(() => {
+            this.pollTimer = null;
+            this.checkBooks();
+        }, delay);
     },
 
     async getApiKey() {
@@ -104,23 +129,31 @@ const BookNotifierModule = {
 
     async fetchData(url) {
         try {
-            const response = await chrome.runtime.sendMessage({ action: 'proxyFetch', url });
+            const response = await chrome.runtime.sendMessage({
+                action: 'proxyFetch', module: 'Book Notifier', url, module: 'Book Notifier',
+                priority: 'normal', trigger: 'book-reward-check',
+                reason: 'Check current mission book rewards and rotation timestamps'
+            });
             if (response && response.success) return response.data;
             throw new Error(response?.error || 'Background fetch failed');
-        } catch {
-            const r = await fetch(url);
-            return r.json();
+        } catch (error) {
+            console.warn('📚 Book Notifier: centralized API request failed:', error);
+            throw error;
         }
     },
 
     async checkBooks() {
         const apiKey = await this.getApiKey();
-        if (!apiKey) return;
+        if (!apiKey) {
+            this.scheduleNextRefresh(60000);
+            return;
+        }
 
         try {
             const data = await this.fetchData(`https://api.torn.com/v2/user/missions?key=${apiKey}`);
             if (data.error) {
                 console.warn('📚 Book Notifier: API error:', data.error.error);
+                this.scheduleNextRefresh(60000);
                 return;
             }
 
@@ -135,15 +168,13 @@ const BookNotifierModule = {
                     return aExpiry - bExpiry;
                 });
 
-            if (books.length > 0) {
-                this.activeBooks = books;
-                this.showStatusLine(books);
-            } else {
-                this.activeBooks = [];
-                this.showStatusLine(null);
-            }
+            this.lastSuccessfulCheckAt = Date.now();
+            this.activeBooks = books;
+            this.showStatusLine(books.length ? books : null);
+            this.scheduleNextRefresh();
         } catch (e) {
             console.error('📚 Book Notifier: check failed:', e);
+            this.scheduleNextRefresh(60000);
         }
     },
 
@@ -190,30 +221,17 @@ const BookNotifierModule = {
             this.stopCountdown();
             return;
         }
-
         const nowSeconds = Math.floor(Date.now() / 1000);
-        const availableBooks = this.activeBooks.filter(book => {
-            const expiresAt = Number(book.expires_at);
-            return !Number.isFinite(expiresAt) || expiresAt <= 0 || expiresAt > nowSeconds;
+        const countdowns = document.querySelectorAll('[data-book-expiry]');
+        countdowns.forEach(node => {
+            const expiresAt = Number(node.dataset.bookExpiry);
+            node.textContent = Number.isFinite(expiresAt) && expiresAt > 0
+                ? this.formatRemaining(expiresAt, nowSeconds)
+                : 'No expiry';
+            if (Number.isFinite(expiresAt) && expiresAt > 0) {
+                node.title = `Reward rotates at ${new Date(expiresAt * 1000).toLocaleString()}`;
+            }
         });
-
-        if (availableBooks.length !== this.activeBooks.length) {
-            this.activeBooks = availableBooks;
-            this.showStatusLine(availableBooks.length > 0 ? availableBooks : null);
-            return;
-        }
-
-        const countdown = document.getElementById('sk-book-notifier-countdown');
-        if (!countdown) return;
-
-        const expiresAt = Number(availableBooks[0]?.expires_at);
-        if (!Number.isFinite(expiresAt) || expiresAt <= 0) {
-            countdown.textContent = 'No expiry';
-            return;
-        }
-
-        countdown.textContent = this.formatRemaining(expiresAt, nowSeconds);
-        countdown.title = `Removed from rewards at ${new Date(expiresAt * 1000).toLocaleString()}`;
     },
 
     insertStatusLine() {
@@ -247,10 +265,13 @@ const BookNotifierModule = {
         const count = books ? books.length : 0;
 
         if (count > 0) {
-            const firstName = books[0]?.details?.name?.replace(/^Book\s*:\s*/i, '') || 'Book Available';
-            const moreBooks = count > 1 ? ` +${count - 1}` : '';
             const target = this.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : '';
-            section.innerHTML = `<a class="title" href="/page.php?sid=missions"${target}>Book: </a><span><a href="/page.php?sid=missions"${target} style="color:#4CAF50;font-weight:bold;text-decoration:none;">${this.escapeHtml(firstName)}${moreBooks}</a> <span style="color:#aaa;white-space:nowrap;">· <span id="sk-book-notifier-countdown">--</span></span></span>`;
+            const rows = books.map((book, index) => {
+                const name = book?.details?.name?.replace(/^Book\s*:\s*/i, '') || 'Book Available';
+                const expiry = Number(book?.expires_at) || 0;
+                return `<div style="display:flex;gap:6px;align-items:center;justify-content:space-between;min-width:0;"><a href="/page.php?sid=missions"${target} style="color:#4CAF50;font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${this.escapeHtml(name)}</a><span data-book-expiry="${expiry}" style="color:#aaa;white-space:nowrap;flex-shrink:0;">--</span></div>`;
+            }).join('');
+            section.innerHTML = `<a class="title" href="/page.php?sid=missions"${target}>Book${count > 1 ? `s (${count})` : ''}: </a><div style="display:flex;flex-direction:column;gap:3px;">${rows}</div>`;
             this.startCountdown();
             this.updateCountdown();
         } else {
@@ -267,6 +288,14 @@ const BookNotifierModule = {
 
     startObserver() {
         if (this.observer) return;
+        document.addEventListener('visibilitychange', () => {
+            if (this.isEnabled && !document.hidden) {
+                const now = Math.floor(Date.now() / 1000);
+                const earliest = (this.activeBooks || []).map(book => Number(book.expires_at)).filter(v => Number.isFinite(v) && v > 0).sort((a,b) => a-b)[0];
+                if (earliest && earliest <= now) this.checkBooks();
+                else this.updateCountdown();
+            }
+        });
         let debounceTimer = null;
         this.observer = new MutationObserver(() => {
             if (!this.isEnabled) return;

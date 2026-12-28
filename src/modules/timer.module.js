@@ -766,7 +766,7 @@
                 // world, not on the page's fetch.
                 const res = await new Promise((resolve) => {
                     chrome.runtime.sendMessage({
-                        action: 'proxyFetch',
+                        action: 'proxyFetch', module: 'Timer',
                         url: 'https://api.torn.com/v2/user/virus',
                         headers: {
                             'accept': 'application/json',
@@ -1975,7 +1975,7 @@
                                     // (with the key) stays in the isolated world.
                                     const virusRes = await new Promise((resolve) => {
                                         chrome.runtime.sendMessage({
-                                            action: 'proxyFetch',
+                                            action: 'proxyFetch', module: 'Timer',
                                             url: 'https://api.torn.com/v2/user/virus',
                                             headers: {
                                                 'accept': 'application/json',
@@ -3389,8 +3389,9 @@
                     }
 
                     if (!cooldowns) {
-                        const res = await fetch(
-                            `https://api.torn.com/user/?selections=cooldowns&key=${this.apiKey}`
+                        const res = await window.SidekickModules.Core.tornFetch(
+                            `https://api.torn.com/user/?selections=cooldowns&key=${this.apiKey}`,
+                            {}, { module: 'Timer', priority: 'high', trigger: 'cooldown-auto-rearm' }
                         );
                         const data = await res.json();
                         if (data.error) return;
@@ -3480,7 +3481,7 @@
         async makeCooldownApiCallViaBackground(apiKey) {
             return new Promise((resolve, reject) => {
                 chrome.runtime.sendMessage({
-                    action: 'fetchTornApi',
+                    action: 'fetchTornApi', module: 'Timer',
                     apiKey: apiKey,
                     selections: ['cooldowns', 'money']
                 }, (response) => {
@@ -3506,12 +3507,10 @@
                 const timeoutId = setTimeout(() => controller.abort(), timeout);
 
                 try {
-                    const response = await fetch(url, {
-                        signal: controller.signal,
-                        headers: {
-                            'User-Agent': 'Sidekick Chrome Extension Timer'
-                        }
-                    });
+                    const response = await window.SidekickModules.Core.tornFetch(url, {
+                        timeout,
+                        headers: { 'User-Agent': 'Sidekick Chrome Extension Timer' }
+                    }, { module: 'Timer', priority: 'high', trigger: 'cooldown-direct-fallback' });
                     clearTimeout(timeoutId);
 
                     if (!response.ok) {

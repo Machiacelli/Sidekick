@@ -1,90 +1,111 @@
-// Christmas Helper Module
-// This module manages the enabled/disabled state of the Christmas Town helpers.
-// The actual logic runs in christmas-helper-inject.js (MAIN world) to bypass CSP
-// and intercept fetch/DOM. We use localStorage to pass settings to the injector.
+const STORAGE_KEY = "sidekick_christmas_helper";
 
-const ChristmasHelperModule = {
-    zoomEnabled: false,
-    beersEnabled: false,
+const DEFAULT_DATA = {
+    isEnabled: false
+};
 
-    STORAGE_KEY_ZOOM: 'christmas_zoom',
-    STORAGE_KEY_BEERS: 'christmas_beers',
-    LS_KEY_ZOOM: 'sidekick_christmas_zoom',
-    LS_KEY_BEERS: 'sidekick_christmas_beers',
+const LS_KEY_PREFIX = 'sidekick_christmas_';
+
+const CHRISTMAS_HELPER_MODULE = {
+    isInitialized: false,
+    data: structuredClone(DEFAULT_DATA),
 
     async init() {
-        console.log('🎄 Christmas Helper initializing...');
-        await this.loadSettings();
+        if (this.isInitialized) return;
 
-        // React to settings changes from the popup/settings page
-        chrome.storage.onChanged.addListener((changes, area) => {
-            if (area === 'local' && changes.sidekick_settings) {
-                this.loadSettings();
-            }
-        });
+        console.log("🎄 Initializing Christmas Helper...");
 
-        console.log(`🎄 Christmas Helper initialized. Zoom: ${this.zoomEnabled}, Beers: ${this.beersEnabled}`);
-    },
-
-    async loadSettings() {
-        return new Promise(resolve => {
-            chrome.storage.local.get(['sidekick_settings'], (result) => {
-                const unified = result.sidekick_settings || {};
-
-                const zoomVal = unified[this.STORAGE_KEY_ZOOM];
-                const beersVal = unified[this.STORAGE_KEY_BEERS];
-
-                this.zoomEnabled = zoomVal && typeof zoomVal.isEnabled === 'boolean' ? zoomVal.isEnabled : false;
-                this.beersEnabled = beersVal && typeof beersVal.isEnabled === 'boolean' ? beersVal.isEnabled : false;
-
-                // Sync to localStorage for MAIN world script
-                localStorage.setItem(this.LS_KEY_ZOOM, this.zoomEnabled ? 'true' : 'false');
-                localStorage.setItem(this.LS_KEY_BEERS, this.beersEnabled ? 'true' : 'false');
-
-                resolve();
-            });
-        });
-    },
-
-    async saveSettings() {
         try {
-            const settings = await window.SidekickModules.Core.ChromeStorage.get('sidekick_settings') || {};
-            settings[this.STORAGE_KEY_ZOOM] = { isEnabled: this.zoomEnabled };
-            settings[this.STORAGE_KEY_BEERS] = { isEnabled: this.beersEnabled };
-            await window.SidekickModules.Core.ChromeStorage.set('sidekick_settings', settings);
+            await this.waitForCore();
+            await this.load();
+
+            this.syncToLocalStorage();
+
+            this.isInitialized = true;
+
+            console.log("✅ Christmas Helper initialized");
         } catch (error) {
-            console.error('🎄 Failed to save Christmas settings:', error);
+            console.error("❌ Christmas Helper failed to initialize:", error);
         }
     },
 
-    enableZoom() {
-        this.zoomEnabled = true;
-        localStorage.setItem(this.LS_KEY_ZOOM, 'true');
-        this.saveSettings();
+    waitForCore() {
+        return new Promise(resolve => {
+            const check = () => {
+                if (window.SidekickModules?.Core?.ChromeStorage) {
+                    resolve();
+                } else {
+                    setTimeout(check, 100);
+                }
+            };
+
+            check();
+        });
     },
 
-    disableZoom() {
-        this.zoomEnabled = false;
-        localStorage.setItem(this.LS_KEY_ZOOM, 'false');
-        this.saveSettings();
+    async load() {
+        const saved = await window.SidekickModules.Core.ChromeStorage.get(STORAGE_KEY);
+
+        this.data = {
+            ...structuredClone(DEFAULT_DATA),
+            ...(saved || {})
+        };
     },
 
-    enableBeers() {
-        this.beersEnabled = true;
-        localStorage.setItem(this.LS_KEY_BEERS, 'true');
-        this.saveSettings();
+    async save() {
+        await window.SidekickModules.Core.ChromeStorage.set(
+            STORAGE_KEY,
+            this.data
+        );
     },
 
-    disableBeers() {
-        this.beersEnabled = false;
-        localStorage.setItem(this.LS_KEY_BEERS, 'false');
-        this.saveSettings();
-    }
+    syncToLocalStorage() {
+        try {
+            // Sync main toggle
+            localStorage.setItem(LS_KEY_PREFIX + 'enabled', this.data.isEnabled ? 'true' : 'false');
+            
+            // Sync extended map toggle
+            localStorage.setItem(LS_KEY_PREFIX + 'extended', this.data.isEnabled ? 'true' : 'false');
+            
+            // Sync highlighting toggles
+            localStorage.setItem(LS_KEY_PREFIX + 'highlight_items', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'highlight_chests', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'highlight_keys', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'highlight_npcs', this.data.isEnabled ? 'true' : 'false');
+            
+            // Sync game helpers
+            localStorage.setItem(LS_KEY_PREFIX + 'game_hangman', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'game_wordfix', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'game_typocalypse', this.data.isEnabled ? 'true' : 'false');
+            localStorage.setItem(LS_KEY_PREFIX + 'game_garland', this.data.isEnabled ? 'true' : 'false');
+        } catch (e) { }
+    },
+
+    isEnabled() {
+        return this.data.isEnabled;
+    },
+
+    async setEnabled(enabled) {
+        this.data.isEnabled = !!enabled;
+        await this.save();
+        this.syncToLocalStorage();
+    },
+
+    getSettings() {
+        return { ...this.data };
+    },
+
+    async updateSetting(key, value) {
+        if (key in this.data) {
+            this.data[key] = value;
+            await this.save();
+            return true;
+        }
+        return false;
+    },
 };
 
-if (typeof window.SidekickModules === 'undefined') {
-    window.SidekickModules = {};
-}
-window.SidekickModules.ChristmasHelper = ChristmasHelperModule;
+window.SidekickModules = window.SidekickModules || {};
+window.SidekickModules.ChristmasHelper = CHRISTMAS_HELPER_MODULE;
 
-console.log('🎄 Christmas Helper module registered');
+CHRISTMAS_HELPER_MODULE.init();
