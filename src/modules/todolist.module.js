@@ -108,6 +108,44 @@
                 completed: false,
                 resetDaily: true,
                 visible: true
+            },
+            // Christmas Town tasks are opt-in independently through Manage Tasks.
+            // Their visibility is persisted with the other daily-task preferences.
+            christmasComplete5Games: {
+                name: 'Christmas Games',
+                icon: '🎮',
+                color: '#4CAF50',
+                description: 'Complete five CT games',
+                ctTaskType: 'complete5games',
+                maxCount: 5,
+                currentCount: 0,
+                completed: false,
+                resetDaily: false,
+                visible: false
+            },
+            christmasVisitSanta: {
+                name: 'Visit Santa',
+                icon: '🎅',
+                color: '#E74C3C',
+                description: 'Receive an item reward from Santa',
+                ctTaskType: 'visitSanta',
+                maxCount: 1,
+                currentCount: 0,
+                completed: false,
+                resetDaily: false,
+                visible: false
+            },
+            christmasCompleteBothFree: {
+                name: 'Spin The Wheel & Present Pick',
+                icon: '🎁',
+                color: '#FF9800',
+                description: 'Receive an item reward from both free games',
+                ctTaskType: 'completeBothFree',
+                maxCount: 2,
+                currentCount: 0,
+                completed: false,
+                resetDaily: false,
+                visible: false
             }
         },
 
@@ -197,6 +235,9 @@
                             if (saved[taskKey] && typeof saved[taskKey].visible === 'boolean') {
                                 this.dailyTasks[taskKey].visible = saved[taskKey].visible;
                             }
+                            if (saved[taskKey]?.ctProgress && typeof saved[taskKey].ctProgress === 'object') {
+                                this.dailyTasks[taskKey].ctProgress = saved[taskKey].ctProgress;
+                            }
                         }
 
                         // Load API baselines BEFORE resetting so resetDailyTasksData can
@@ -228,6 +269,9 @@
                                 }
                                 if (typeof savedTask.visible === 'boolean') {
                                     task.visible = savedTask.visible;
+                                }
+                                if (savedTask.ctProgress && typeof savedTask.ctProgress === 'object') {
+                                    task.ctProgress = savedTask.ctProgress;
                                 }
 
                                 // Validate completed state for tasks with maxCount (like xanax)
@@ -383,6 +427,7 @@
             // Force reset ALL tasks to incomplete state, preserving user visibility preferences
             for (const taskKey in this.dailyTasks) {
                 const task = this.dailyTasks[taskKey];
+                if (task.resetDaily === false) continue; // Event tasks retain progress across daily resets.
                 const savedVisible = task.visible; // preserve the user's show/hide choice
 
                 console.log(`🔄 Resetting task: ${task.name} (was completed: ${task.completed})`);
@@ -640,6 +685,8 @@
                                 backgroundResult.xanaxDayStartBoundary,
                                 backgroundResult.cityItemsBoughtDayStartBoundary
                             );
+                            await this.checkChristmasTownTasks(apiKey);
+                            this.renderAllTodoLists();
                             this.apiCheckFailureCount = 0;
                             return;
                         }
@@ -656,6 +703,8 @@
 
                 // Fallback to direct fetch with better error handling
                 await this.makeDirectApiCall(apiKey);
+                await this.checkChristmasTownTasks(apiKey);
+                this.renderAllTodoLists();
 
             } catch (error) {
                 console.error('❌ Error checking API for daily tasks:', error);
@@ -945,12 +994,25 @@
                 // Don't throw here, continue with other data
             }
 
-            // Process data if we got anything
-            if (personalStatsData && !personalStatsData.error && personalStatsData.personalstats) {
-                console.log('📊 Processing personal stats data');
+            // Process every usable response independently. A failed personalstats
+            // request must not suppress successful log/refill data (Energy Refill,
+            // Nerve Refill, Prayer and log-based tasks can still be reconciled).
+            const usablePersonalStats = personalStatsData && !personalStatsData.error && personalStatsData.personalstats;
+            const usableLogs = !!(logData?.log || logData?.logs);
+            const usableRefills = !!refillsData?.refills;
+            const usableBars = !!barsData?.bars;
+            const usableCooldowns = !!cooldownsData?.cooldowns;
+            if (usablePersonalStats || usableLogs || usableRefills || usableBars || usableCooldowns) {
+                console.log('📊 Processing available task API data', {
+                    personalstats: !!usablePersonalStats,
+                    logs: usableLogs,
+                    refills: usableRefills,
+                    bars: usableBars,
+                    cooldowns: usableCooldowns
+                });
                 this.updateTasksFromApi(
-                    personalStatsData.personalstats,
-                    logData?.log,
+                    usablePersonalStats || null,
+                    logData?.log || logData?.logs || logData,
                     barsData?.bars,
                     cooldownsData?.cooldowns,
                     refillsData?.refills,
@@ -960,8 +1022,7 @@
                     cityItemsBoughtDayStartBoundary
                 );
 
-                // Reset failure count on successful API call
-                this.apiCheckFailureCount = 0;
+                if (usablePersonalStats) this.apiCheckFailureCount = 0;
             } else if (personalStatsData && personalStatsData.error) {
                 console.error('❌ API Error in personal stats:', personalStatsData.error);
 
@@ -1105,6 +1166,143 @@
             // If we've had multiple failures, increase retry interval
             if (this.apiCheckFailureCount > 3) {
                 console.log('⚠️ Multiple API failures detected - reducing check frequency');
+            }
+        },
+
+        // Reconcile Christmas Town task progress from the shared event-log response.
+        // Game completions are detected from the minigame text in Torn's log entries.
+        async checkChristmasTownTasks(apiKey) {
+            const christmasHelper = window.SidekickModules?.ChristmasHelper;
+            if (!christmasHelper?.isEnabled?.() || !christmasHelper?.getEventData) return;
+
+            try {
+                const eventData = await christmasHelper.getEventData(apiKey);
+                const gameTask = this.dailyTasks.christmasComplete5Games;
+                const santaTask = this.dailyTasks.christmasVisitSanta;
+                const freeTask = this.dailyTasks.christmasCompleteBothFree;
+                if (!gameTask || !santaTask || !freeTask) return;
+
+                let progress = gameTask.ctProgress;
+                if (!progress || Number(progress.eventYear) !== Number(eventData.eventYear)) {
+                    progress = {
+                        eventYear: eventData.eventYear,
+                        completedGames: [],
+                        freeGames: [],
+                        santaVisited: false
+                    };
+                }
+
+                const gameAliases = [
+                    { id: 'christmaswreath', aliases: ['christmas wreath', 'christmaswreath', 'wreath'] },
+                    { id: 'gingerbreadmen', aliases: ['gingerbread men', 'gingerbreadmen', 'gingerbread'] },
+                    { id: 'hangman', aliases: ['hangman'] },
+                    { id: 'presentpick', aliases: ['present pick', 'presentpick', 'picked out a present'] },
+                    { id: 'santaclaws', aliases: ['santa claws', 'santaclaws'] },
+                    { id: 'snowballshooter', aliases: ['snowball shooter', 'snowballshooter', 'snowball'] },
+                    { id: 'wordfixer', aliases: ['word fixer', 'wordfixer', 'wordfix'] },
+                    { id: 'garlandassemble', aliases: ['garland assemble', 'garlandassemble', 'garland'] },
+                    { id: 'spinthewheel', aliases: ['spin the wheel', 'spinthewheel', 'spun the christmas wheel'] },
+                    { id: 'typocalypse', aliases: ['typocalypse'] }
+                ];
+                const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+                const flattenStrings = (value, output = [], depth = 0) => {
+                    if (depth > 6 || value == null) return output;
+                    if (typeof value === 'string') {
+                        output.push(value);
+                    } else if (Array.isArray(value)) {
+                        value.forEach(item => flattenStrings(item, output, depth + 1));
+                    } else if (typeof value === 'object') {
+                        Object.values(value).forEach(item => flattenStrings(item, output, depth + 1));
+                    }
+                    return output;
+                };
+
+                const completedGames = new Set(Array.isArray(progress.completedGames) ? progress.completedGames : []);
+                const freeGames = new Set(Array.isArray(progress.freeGames) ? progress.freeGames : []);
+                let santaVisited = progress.santaVisited === true;
+
+                // Prefer the actual miniGameAction gameType captured on the
+                // Christmas Town page. The v2 log descriptions often omit it.
+                try {
+                    const today = new Date();
+                    const utcDay = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
+                    const activity = JSON.parse(localStorage.getItem('sidekick_christmas_game_activity') || 'null');
+                    if (activity?.day === utcDay && Array.isArray(activity.games)) {
+                        const knownIds = new Set(gameAliases.map(game => game.id));
+                        for (const activityGame of activity.games) {
+                            const raw = String(activityGame?.id || activityGame?.type || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+                            const matched = gameAliases.find(game => game.aliases.some(alias => alias.toLowerCase().replace(/[^a-z0-9]+/g, '') === raw));
+                            const id = matched?.id || (knownIds.has(raw) ? raw : null);
+                            if (!id) continue;
+                            completedGames.add(id);
+                            if (id === 'spinthewheel' || id === 'presentpick') freeGames.add(id);
+                        }
+                    }
+                } catch (error) {
+                    console.debug('[Christmas Town To-Do] Could not read captured mini-game activity:', error);
+                }
+
+                for (const logEntry of (Array.isArray(eventData.logEntries) ? eventData.logEntries : [])) {
+                    const payload = logEntry?.data && typeof logEntry.data === 'object'
+                        ? logEntry.data
+                        : (logEntry?.params && typeof logEntry.params === 'object' ? logEntry.params : logEntry);
+                    const extracted = christmasHelper.extractChristmasItems(payload, eventData.itemCatalog || {});
+                    const items = extracted.length ? extracted : christmasHelper.extractChristmasItems(logEntry, eventData.itemCatalog || {});
+
+                    // Game-play entries may award event coupons rather than an inventory
+                    // item, so do not require extractChristmasItems() to find an item here.
+                    // The Christmas Town category + game-specific log text is sufficient.
+                    const logText = normalize(flattenStrings(logEntry).join(' '));
+                    if (!logText) continue;
+
+                    for (const game of gameAliases) {
+                        if (game.aliases.some(alias => logText.includes(normalize(alias)))) {
+                            completedGames.add(game.id);
+                            if (game.id === 'spinthewheel' || game.id === 'presentpick') {
+                                freeGames.add(game.id);
+                            }
+                        }
+                    }
+
+                    // Santa visit is still treated as an item-reward event, and is
+                    // distinct from the Santa Claws mini-game.
+                    if (!items.length) continue;
+
+                    // A Santa visit is distinct from the Santa Claws mini-game.
+                    const isSantaClaws = logText.includes('santa claws') || logText.includes('santaclaws');
+                    const mentionsSantaVisit = !isSantaClaws && (
+                        /\bvisit(?:ed|ing)? santa\b/.test(logText) ||
+                        /\bsanta\b.{0,45}\b(?:gave|gift|reward|present|item|received)\b/.test(logText) ||
+                        /\b(?:gift|reward|present|item)\b.{0,45}\bfrom santa\b/.test(logText)
+                    );
+                    if (mentionsSantaVisit) santaVisited = true;
+                }
+
+                progress = {
+                    eventYear: eventData.eventYear,
+                    completedGames: Array.from(completedGames),
+                    freeGames: Array.from(freeGames),
+                    santaVisited
+                };
+                gameTask.ctProgress = progress;
+                gameTask.currentCount = Math.min(5, completedGames.size);
+                gameTask.completed = gameTask.currentCount >= 5;
+                santaTask.currentCount = santaVisited ? 1 : 0;
+                santaTask.completed = santaVisited;
+                freeTask.currentCount = Math.min(2, freeGames.size);
+                freeTask.completed = freeTask.currentCount >= 2;
+
+                await this.saveDailyTasks();
+                console.log('[Christmas Town To-Do] Reconciled log-based progress', {
+                    eventYear: eventData.eventYear,
+                    games: gameTask.currentCount,
+                    santa: santaTask.currentCount,
+                    freeGames: freeTask.currentCount,
+                    logEntries: eventData.logEntries?.length || 0,
+                    partial: !!eventData.partial
+                });
+            } catch (error) {
+                console.error('[Christmas Town To-Do] Could not reconcile Christmas Town logs:', error);
             }
         },
 
@@ -1565,9 +1763,9 @@
                 let apiValue = undefined;
                 let usedField = task.apiField;
 
-                if (task.apiField && personalstats[task.apiField] !== undefined) {
+                if (task.apiField && personalstats && personalstats[task.apiField] !== undefined) {
                     apiValue = personalstats[task.apiField];
-                } else if (task.alternativeFields) {
+                } else if (task.alternativeFields && personalstats) {
                     // Try alternative field names
                     for (const altField of task.alternativeFields) {
                         if (personalstats[altField] !== undefined) {
@@ -2972,8 +3170,14 @@
             }
 
             // Build daily task toggle rows from current dailyTasks state
-            const buildDailyToggles = () => {
-                return Object.entries(this.dailyTasks).map(([key, task]) => {
+            const christmasTasksEnabled = !!window.SidekickModules?.ChristmasHelper?.isEnabled?.();
+            const buildDailyToggles = (christmasTasks = false) => {
+                return Object.entries(this.dailyTasks).filter(([key, task]) => {
+                    const isChristmasTask = !!task.ctTaskType;
+                    if (isChristmasTask !== christmasTasks) return false;
+                    if (isChristmasTask && !christmasTasksEnabled) return false;
+                    return true;
+                }).map(([key, task]) => {
                     const isVisible = task.visible !== false;
                     return `
                     <div style="
@@ -3079,9 +3283,17 @@
                         margin-bottom: 8px;
                     ">Daily Tasks — show / hide</div>
                     <div id="daily-toggle-list" style="display: flex; flex-direction: column; gap: 6px;">
-                        ${buildDailyToggles()}
+                        ${buildDailyToggles(false)}
                     </div>
                 </div>
+
+                ${christmasTasksEnabled ? `
+                <div style="margin-bottom:18px;">
+                    <div style="color:#d8b46a;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px;padding-top:10px;border-top:1px solid #444;">Christmas Town Tasks</div>
+                    <div id="christmas-daily-toggle-list" style="display:flex;flex-direction:column;gap:6px;">
+                        ${buildDailyToggles(true)}
+                    </div>
+                </div>` : ''}
 
                 <!-- Divider -->
                 <div style="border-top: 1px solid #444; margin-bottom: 16px;"></div>
@@ -3177,6 +3389,7 @@
                 closeBtn.addEventListener('mouseover', () => { closeBtn.style.color = '#fff'; });
                 closeBtn.addEventListener('mouseout', () => { closeBtn.style.color = '#aaa'; });
             }
+
             if (nameInput) {
                 nameInput.addEventListener('focus', () => { nameInput.style.borderColor = '#4CAF50'; });
                 nameInput.addEventListener('blur', () => { nameInput.style.borderColor = '#555'; });
@@ -3189,7 +3402,7 @@
                 createBtn.addEventListener('mouseover', () => { createBtn.style.opacity = '0.85'; });
                 createBtn.addEventListener('mouseout', () => { createBtn.style.opacity = '1'; });
             }
-            dialog.querySelector('#daily-toggle-list') && dialog.querySelector('#daily-toggle-list').addEventListener('change', (e) => {
+            const handleDailyTaskVisibilityChange = (e) => {
                 const checkbox = e.target.closest('.daily-visibility-toggle');
                 if (!checkbox) return;
 
@@ -3201,12 +3414,14 @@
                 this.saveDailyTasks();
                 this.renderAllTodoLists();
 
-                // Rebuild the toggle list to reflect updated styles (listener survives because it's on the container)
-                const list = dialog.querySelector('#daily-toggle-list');
-                if (list) list.innerHTML = buildDailyToggles();
+                // Rebuild only the group that contains this switch.
+                const list = checkbox.closest('#christmas-daily-toggle-list') || dialog.querySelector('#daily-toggle-list');
+                if (list) list.innerHTML = buildDailyToggles(list.id === 'christmas-daily-toggle-list');
 
                 console.log(`Daily task '${task.name}' visibility: ${task.visible}`);
-            });
+            };
+            dialog.querySelector('#daily-toggle-list')?.addEventListener('change', handleDailyTaskVisibilityChange);
+            dialog.querySelector('#christmas-daily-toggle-list')?.addEventListener('change', handleDailyTaskVisibilityChange);
 
             // ── Custom task creation ──
             nameInput.focus();

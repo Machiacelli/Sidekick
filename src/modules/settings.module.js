@@ -1050,7 +1050,7 @@
         </div>
         <div class="sk-subtab-panel" id="skp-tab-ev-christmas">
           <div class="sk-sh">Christmas</div>
-          <div class="sk-row" style="margin-top:8px;"><div class="sk-row-info"><div class="sk-row-title">Christmas Helper</div><div class="sk-row-desc">Item highlighting, mini-game helpers, and chest decoder for Christmas Town</div></div><label class="sk-tog"><input type="checkbox" id="skp-tog-christmas-helper"><div class="sk-tog-track"></div><div class="sk-tog-thumb"></div></label></div>
+          <div class="sk-row" style="margin-top:8px;"><div class="sk-row-info"><div class="sk-row-title">Christmas Helper</div><div class="sk-row-desc">Mini-game helpers and chest decoder for Christmas Town</div></div><label class="sk-tog"><input type="checkbox" id="skp-tog-christmas-helper"><div class="sk-tog-track"></div><div class="sk-tog-thumb"></div></label></div>
           <div class="sk-row" style="margin-top:8px;"><div class="sk-row-info"><div class="sk-row-title">Fast beers</div><div class="sk-row-desc">Faster beer rewards</div></div><label class="sk-tog"><input type="checkbox" id="skp-tog-christmas-beers"><div class="sk-tog-track"></div><div class="sk-tog-thumb"></div></label></div>
           <div class="sk-row" style="margin-top:8px;"><div class="sk-row-info"><div class="sk-row-title">View Christmas Gains</div><div class="sk-row-desc">Show items received from Christmas Town event logs</div></div><button type="button" class="sk-btn sk-btn-primary" id="skp-btn-view-christmas-gains">View Gains</button></div>
         </div>
@@ -2353,229 +2353,17 @@
             // View Christmas Gains button
             const viewChristmasGainsBtn = overlay.querySelector('#skp-btn-view-christmas-gains');
             if (viewChristmasGainsBtn) {
-                const sendChristmasApiRequest = (url, apiKey, useQueryKey = false) => new Promise((resolve, reject) => {
-                    const request = {
-                        action: 'proxyFetch',
-                        url: useQueryKey ? `${url}${url.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}` : url,
-                        headers: { Accept: 'application/json' }
-                    };
-                    if (!useQueryKey) request.headers.Authorization = `ApiKey ${apiKey}`;
-
-                    chrome.runtime.sendMessage(request, (response) => {
-                        if (chrome.runtime.lastError) {
-                            reject(new Error(chrome.runtime.lastError.message));
-                            return;
-                        }
-                        if (!response?.success) {
-                            const error = new Error(response?.error || 'Torn API request failed');
-                            error.status = response?.status;
-                            error.responseBody = response?.responseBody;
-                            reject(error);
-                            return;
-                        }
-                        const data = response.data;
-                        if (data?.error) {
-                            const message = data.error.error || data.error.message || 'Torn API returned an error';
-                            const error = new Error(message);
-                            error.apiErrorCode = data.error.code;
-                            reject(error);
-                            return;
-                        }
-                        resolve(data);
-                    });
-                });
-
                 const escapeChristmasHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
                     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
                 })[char]);
 
-                const getChristmasItemCatalog = async (apiKey) => {
-                    // Reuse the same Torn item catalog endpoint already used elsewhere in Sidekick.
-                    try {
-                        const data = await sendChristmasApiRequest(
-                            'https://api.torn.com/torn/?selections=items&comment=SidekickChristmasGains',
-                            apiKey,
-                            true
-                        );
-                        if (data?.items && typeof data.items === 'object') {
-                            const catalog = {};
-                            for (const [id, item] of Object.entries(data.items)) {
-                                if (item?.name) catalog[String(id)] = { name: item.name, market_value: Number(item.market_value) || 0 };
-                            }
-                            if (Object.keys(catalog).length) return catalog;
-                        }
-                    } catch (error) {
-                        console.warn('[ChristmasGains] Could not refresh Torn item names; trying local cache.', error);
-                    }
-
-                    try {
-                        const cached = JSON.parse(localStorage.getItem('tornItems') || '{}');
-                        const catalog = {};
-                        for (const [id, item] of Object.entries(cached)) {
-                            if (item?.name) catalog[String(id)] = { name: item.name, market_value: Number(item.market_value) || 0 };
-                        }
-                        return catalog;
-                    } catch (_) {
-                        return {};
-                    }
-                };
-
-                const findChristmasLogCategory = (data) => {
-                    const raw = data?.logcategories || data?.categories || data?.log_categories;
-                    if (!raw) return null;
-                    const categories = Array.isArray(raw)
-                        ? raw
-                        : Object.entries(raw).map(([id, value]) => typeof value === 'object' && value
-                            ? { ...value, id: value.id ?? id }
-                            : { id, title: value });
-                    const category = categories.find((entry) =>
-                        /christmas\s*town/i.test(String(entry?.title || entry?.name || entry?.description || ''))
-                    );
-                    return category?.id ?? category?.category_id ?? null;
-                };
-
-                const extractChristmasItems = (data, itemCatalog) => {
-                    const found = [];
-                    const toNumber = (value) => {
-                        if (typeof value === 'number' && Number.isFinite(value)) return value;
-                        if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value);
-                        return 0;
-                    };
-
-                    // Torn uses several different data shapes for item rewards across log types.
-                    // Only inspect fields whose names represent an item/reward. The catalog is used
-                    // to name known IDs and exclude event currencies, but missing catalog data must
-                    // never cause valid item rewards to disappear from the totals.
-                    const walk = (value, depth = 0) => {
-                        if (!value || typeof value !== 'object' || depth > 4) return;
-                        if (Array.isArray(value)) {
-                            value.forEach((entry) => walk(entry, depth + 1));
-                            return;
-                        }
-
-                        for (const [key, entry] of Object.entries(value)) {
-                            if (/^(item|items|item_id|itemid|prize|prizes|reward|rewards|items?_gained|items?_received|items?_reward|loot|loot_items)$/i.test(key)) {
-                                const push = (idValue, quantityValue) => {
-                                    const id = toNumber(idValue);
-                                    if (!id) return;
-                                    found.push({ id: String(id), quantity: toNumber(quantityValue) || 1 });
-                                };
-
-                                if (Array.isArray(entry)) {
-                                    for (const item of entry) {
-                                        if (item && typeof item === 'object') {
-                                            push(item.id ?? item.item ?? item.item_id ?? item.type,
-                                                item.qty ?? item.quantity ?? item.amount);
-                                        } else {
-                                            push(item, 1);
-                                        }
-                                    }
-                                } else if (entry && typeof entry === 'object') {
-                                    if (entry.id ?? entry.item ?? entry.item_id ?? entry.type) {
-                                        push(entry.id ?? entry.item ?? entry.item_id ?? entry.type,
-                                            entry.qty ?? entry.quantity ?? entry.amount);
-                                    } else {
-                                        for (const [id, quantity] of Object.entries(entry)) {
-                                            const amount = Array.isArray(quantity) ? quantity[0] : (quantity?.quantity ?? quantity?.qty ?? quantity?.amount ?? quantity);
-                                            push(id, amount);
-                                        }
-                                    }
-                                } else {
-                                    push(entry, value.quantity ?? value.qty ?? value.amount);
-                                }
-                            } else if (entry && typeof entry === 'object') {
-                                walk(entry, depth + 1);
-                            }
-                        }
-                    };
-
-                    walk(data);
-                    // Christmas Bucks and Prize Coupons are event currencies, not received items.
-                    // If the item catalog is unavailable, retain unknown IDs rather than report a
-                    // false zero; the summary will display them as Item #ID.
-                    return found.filter((item) => {
-                        const name = itemCatalog[item.id]?.name;
-                        return !name || !/prize coupon|christmas buck/i.test(name);
-                    });
-                };
-
                 const fetchChristmasGains = async (apiKey) => {
-                    const categoryData = await sendChristmasApiRequest(
-                        'https://api.torn.com/v2/torn/logcategories?comment=SidekickChristmasGains',
-                        apiKey
-                    );
-                    const categoryId = findChristmasLogCategory(categoryData);
-                    if (categoryId === null || categoryId === undefined || categoryId === '') {
-                        throw new Error('Torn did not return a Christmas Town log category. The API category list may have changed.');
+                    const helper = window.SidekickModules?.ChristmasHelper;
+                    if (!helper?.getEventData) {
+                        throw new Error('Christmas Town log service is not available yet. Please try again.');
                     }
-
-                    const itemCatalog = await getChristmasItemCatalog(apiKey);
-                    const now = new Date();
-                    // Christmas Town can run into January, so January belongs to the previous December event.
-                    const eventYear = now.getUTCMonth() >= 10 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-                    const from = Math.floor(Date.UTC(eventYear, 11, 1, 0, 0, 0) / 1000);
-                    const baseUrl = `https://api.torn.com/v2/user/log?cat=${encodeURIComponent(categoryId)}&limit=100&from=${from}&comment=SidekickChristmasGains`;
-                    const logEntries = [];
-                    const maxPages = 40;
-                    let url = baseUrl;
-                    let partial = false;
-                    let previousCursor = '';
-                    let pagesFetched = 0;
-
-                    for (let page = 0; page < maxPages; page++) {
-                        const pageData = await sendChristmasApiRequest(url, apiKey);
-                        pagesFetched++;
-                        const rawLogs = pageData?.log || pageData?.logs || [];
-                        const pageLogs = Array.isArray(rawLogs) ? rawLogs : Object.values(rawLogs);
-                        if (!pageLogs.length) break;
-                        logEntries.push(...pageLogs);
-
-                        if (pageLogs.length < 100) break;
-                        const nanostamp = pageData?._metadata?.nanostamp;
-                        if (nanostamp && String(nanostamp) !== '0') {
-                            const cursor = String(nanostamp);
-                            if (cursor === previousCursor) {
-                                partial = true;
-                                break;
-                            }
-                            previousCursor = cursor;
-                            url = `${baseUrl}&nanostamp=${encodeURIComponent(cursor)}`;
-                            continue;
-                        }
-
-                        // Older API responses may omit the nanostamp cursor. Fall back to the
-                        // inclusive second-resolution timestamp boundary without repeating a page.
-                        const timestamps = pageLogs.map((entry) => Number(entry?.timestamp) || 0).filter(Boolean);
-                        const oldest = timestamps.length ? Math.min(...timestamps) : 0;
-                        if (!oldest || oldest <= from) {
-                            partial = true; // A full page without a usable cursor may hide same-second entries.
-                            break;
-                        }
-                        url = `${baseUrl}&to=${oldest - 1}`;
-                    }
-
-                    if (logEntries.length >= maxPages * 100) partial = true;
-
-                    const totals = {};
-                    for (const logEntry of logEntries) {
-                        const logData = logEntry?.data && typeof logEntry.data === 'object'
-                            ? logEntry.data
-                            : (logEntry?.params && typeof logEntry.params === 'object' ? logEntry.params : {});
-                        const received = extractChristmasItems(logData, itemCatalog);
-                        for (const item of received) {
-                            totals[item.id] = (totals[item.id] || 0) + item.quantity;
-                        }
-                    }
-
-                    return {
-                        eventYear,
-                        from,
-                        entries: logEntries.length,
-                        totals,
-                        itemCatalog,
-                        partial,
-                        pages: pagesFetched
-                    };
+                    // Shared, short-lived cached response is also used by the To-Do task tracker.
+                    return helper.getEventData(apiKey);
                 };
 
                 const showChristmasGains = (result) => {
@@ -2604,7 +2392,8 @@
                         <style>
                             #sk-christmas-gains-modal * { box-sizing:border-box; }
                             #sk-christmas-gains-modal .skcg-panel { width:520px;max-width:96vw;max-height:82vh;display:flex;flex-direction:column;background:#1e1e1e;border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#f0f0f0;box-shadow:0 24px 70px rgba(0,0,0,.65);overflow:hidden; }
-                            #sk-christmas-gains-modal .skcg-head { display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.1);font-size:14px;font-weight:700; }
+                            #sk-christmas-gains-modal .skcg-head { width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.1);font-size:14px;font-weight:700; }
+                            #sk-christmas-gains-modal .skcg-head h3 { flex:1;min-width:0;margin:0;font:inherit; }
                             #sk-christmas-gains-modal .skcg-body { padding:14px 16px;overflow:auto;scrollbar-width:none;-ms-overflow-style:none; }
                             #sk-christmas-gains-modal .skcg-body::-webkit-scrollbar { display:none;width:0;height:0; }
                             #sk-christmas-gains-modal .skcg-stats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px; }
@@ -2616,14 +2405,12 @@
                             #sk-christmas-gains-modal .skcg-qty { flex:0 0 auto;color:#5fcc6a;font-weight:700;font-variant-numeric:tabular-nums; }
                             #sk-christmas-gains-modal .skcg-note { margin-top:12px;padding:9px 10px;border-left:3px solid #ffad5a;border-radius:0 6px 6px 0;background:rgba(255,173,90,.08);color:rgba(255,255,255,.72);font-size:11px;line-height:1.45; }
                             #sk-christmas-gains-modal .skcg-empty { padding:18px 12px;text-align:center;color:rgba(255,255,255,.65);font-size:12px;line-height:1.5; }
-                            #sk-christmas-gains-modal .skcg-title-row { display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0; }
-                            #sk-christmas-gains-modal .skcg-title-row h3 { margin:0;font:inherit;min-width:0; }
                             #sk-christmas-gains-modal .skcg-close { flex:0 0 auto;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(255,255,255,.18);border-radius:6px;background:transparent;color:#ddd;font-size:21px;line-height:1;cursor:pointer; }
                             #sk-christmas-gains-modal .skcg-close:hover { background:rgba(255,255,255,.1);color:#fff; }
                             @media(max-width:560px) { #sk-christmas-gains-modal .skcg-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
                         </style>
                         <section class="skcg-panel" role="dialog" aria-modal="true" aria-labelledby="skcg-title">
-                            <header class="skcg-head"><div class="skcg-title-row"><h3 id="skcg-title">Christmas Town Gains · ${result.eventYear}</h3><button type="button" class="skcg-close" aria-label="Close" title="Close">&times;</button></div></header>
+                            <header class="skcg-head"><h3 id="skcg-title">Christmas Town Gains · ${result.eventYear}</h3><button type="button" class="skcg-close" aria-label="Close" title="Close">&times;</button></header>
                             <div class="skcg-body">
                                 <div class="skcg-stats">
                                     <div class="skcg-stat"><strong>${totalItems.toLocaleString()}</strong><span>Items received</span></div>

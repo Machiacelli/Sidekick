@@ -254,10 +254,10 @@
         };
 
         const zoomInBtn = makeButton('sk-zoom-in', '+', 'Zoom In', '18px');
-        const zoomOutBtn = makeButton('sk-zoom-out', 'ΓêÆ', 'Zoom Out', '18px');
-        const chestBtn = makeButton('sk-chest-toggle-btn', 'Γûú', 'Chest Helper', '15px');
-        const compassBtn = makeButton('sk-compass-toggle-btn', 'Γîû', 'Toggle Item Compass', '19px');
-        const soundBtn = makeButton('sk-compass-sound-btn', 'ΓÖ¬', 'Toggle item alert sound', '17px');
+        const zoomOutBtn = makeButton('sk-zoom-out', '−', 'Zoom Out', '18px');
+        const chestBtn = makeButton('sk-chest-toggle-btn', '▣', 'Chest Helper', '15px');
+        const compassBtn = makeButton('sk-compass-toggle-btn', '⌖', 'Toggle Item Compass', '19px');
+        const soundBtn = makeButton('sk-compass-sound-btn', '♪', 'Toggle item alert sound', '17px');
         zoomControls.append(zoomInBtn, zoomOutBtn, chestBtn, compassBtn, soundBtn);
         document.body.appendChild(zoomControls);
 
@@ -335,10 +335,23 @@
                 const requestUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
                 if (requestUrl.includes('christmas_town.php?q=miniGameAction')) {
                     const bodyText = args[1]?.body;
-                    const requestBody = typeof bodyText === 'string' ? JSON.parse(bodyText) : null;
+                    let requestBody = null;
+                    if (typeof bodyText === 'string') {
+                        try { requestBody = JSON.parse(bodyText); }
+                        catch (_) {
+                            try { requestBody = Object.fromEntries(new URLSearchParams(bodyText).entries()); }
+                            catch (_) { requestBody = null; }
+                        }
+                    } else if (bodyText instanceof URLSearchParams) {
+                        requestBody = Object.fromEntries(bodyText.entries());
+                    } else if (bodyText && typeof bodyText === 'object' && !(bodyText instanceof FormData)) {
+                        requestBody = bodyText;
+                    }
                     response.clone().json().then(data => {
-                        try { handleMiniGameResponse(requestBody, data); }
-                        catch (error) { console.warn('[Sidekick CT] mini-game helper error:', error); }
+                        try {
+                            handleMiniGameResponse(requestBody, data);
+                            recordChristmasTownGameActivity(requestBody, data, response.ok);
+                        } catch (error) { console.warn('[Sidekick CT] mini-game helper error:', error); }
                     }).catch(() => {});
                 }
             } catch (error) { console.debug('[Sidekick CT] helper response parse:', error); }
@@ -393,6 +406,49 @@
     }
     function escapeGameText(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function sortGameWord(value) { return String(value).toLowerCase().replace(/[^a-z]/g,'').split('').sort().join(''); }
+
+    // Record successful mini-game API activity for the To-Do tracker. Torn's
+    // Christmas Town log entries do not consistently expose a game identifier,
+    // while this request carries the actual gameType used by the game page.
+    function recordChristmasTownGameActivity(request, data, responseOk) {
+        if (!responseOk || !request || !data || data.error) return;
+        const action = String(request.action || '').toLowerCase();
+        if (action !== 'start') return;
+
+        const rawType = request.gameType || request.game_type || request.game || request.type || '';
+        const typeText = String(rawType).trim();
+        if (!typeText) return;
+
+        const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const id = normalize(typeText);
+        if (!id) return;
+
+        const now = new Date();
+        const day = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+        const storageKey = 'sidekick_christmas_game_activity';
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch (_) {}
+        if (!saved || saved.day !== day || !Array.isArray(saved.games)) saved = { day, games: [] };
+
+        const aliases = {
+            christmaswreath: 'christmaswreath', gamechristmaswreath: 'christmaswreath',
+            gingerbreadmen: 'gingerbreadmen', gamegingerbreadmen: 'gingerbreadmen',
+            hangman: 'hangman', gamehangman: 'hangman',
+            presentpick: 'presentpick', gamepresentpick: 'presentpick',
+            santaclaws: 'santaclaws', gamesantaclaws: 'santaclaws',
+            snowballshooter: 'snowballshooter', gamesnowballshooter: 'snowballshooter',
+            wordfixer: 'wordfixer', gamewordfixer: 'wordfixer',
+            garlandassemble: 'garlandassemble', gamegarlandassemble: 'garlandassemble',
+            spinthewheel: 'spinthewheel', gamespinthewheel: 'spinthewheel',
+            typocalypse: 'typocalypse', gametypocalypse: 'typocalypse'
+        };
+        const gameId = aliases[id] || id;
+        if (!saved.games.some(game => game.id === gameId)) {
+            saved.games.push({ id: gameId, type: typeText, timestamp: Date.now() });
+            try { localStorage.setItem(storageKey, JSON.stringify(saved)); }
+            catch (error) { console.warn('[Sidekick CT] Could not save game activity:', error); }
+        }
+    }
 
     function handleMiniGameResponse(request, data) {
         if (!request || !data || request.action !== 'start') {
@@ -478,7 +534,7 @@
         const frequency = {};
         for (const word of words) for (const ch of new Set(word.replace(/\s/g,''))) if (!ctGameState.guessed.includes(ch)) frequency[ch] = (frequency[ch] || 0) + 1;
         const letters = Object.entries(frequency).sort((a,b)=>b[1]-a[1]).slice(0,5);
-        content.innerHTML = `<div><b>Possible words (${words.length}):</b> ${words.slice(0,30).map(escapeGameText).join(', ')}${words.length>30?' ΓÇª':''}</div><div class="sk-letters">${letters.map(([ch,n])=>`<span><b>${ch}</b> <span class="sk-muted">${Math.round(n/words.length*100)}%</span></span>`).join('')}</div>`;
+        content.innerHTML = `<div><b>Possible words (${words.length}):</b> ${words.slice(0,30).map(escapeGameText).join(', ')}${words.length>30?' …':''}</div><div class="sk-letters">${letters.map(([ch,n])=>`<span><b>${ch}</b> <span class="sk-muted">${Math.round(n/words.length*100)}%</span></span>`).join('')}</div>`;
     }
 
     function renderTypocalypse() {
@@ -486,7 +542,7 @@
         const refresh = () => {
             if (ctGameState.type !== 'Typocalypse' || !ctGamePanel?.isConnected) return;
             const gifts = [...document.querySelectorAll('div[class^="game"] div[class^="board"] div[class^="gift"]')];
-            content.innerHTML = gifts.length ? gifts.map((gift,i)=>`<button type="button" data-typo-index="${i}">${escapeGameText(gift.innerText.trim())}</button>`).reverse().join(' ') : '<span class="sk-muted">Waiting for wordsΓÇª</span>';
+            content.innerHTML = gifts.length ? gifts.map((gift,i)=>`<button type="button" data-typo-index="${i}">${escapeGameText(gift.innerText.trim())}</button>`).reverse().join(' ') : '<span class="sk-muted">Waiting for words…</span>';
             content.querySelectorAll('button[data-typo-index]').forEach(button => button.addEventListener('click', () => {
                 const gift = gifts[Number(button.dataset.typoIndex)];
                 const input = document.querySelector('div[class^="game"] div[class^="board"] input');
@@ -1161,9 +1217,9 @@
         chestPanel.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.1)">
             <strong style="color:#5dade2;font-size:13px">CHEST DECODER</strong>
-            <button id="sk-chest-close" type="button" title="Close" style="background:rgba(255,255,255,.1);border:0;border-radius:4px;width:24px;height:24px;color:#fff;cursor:pointer">├ù</button>
+            <button id="sk-chest-close" type="button" title="Close" style="background:rgba(255,255,255,.1);border:0;border-radius:4px;width:24px;height:24px;color:#fff;cursor:pointer">×</button>
           </div>
-          <div id="sk-chest-current" style="font-size:11px;text-align:center;color:#aab7c4;margin:5px 0 8px">LIVE DIALS: readingΓÇª</div>
+          <div id="sk-chest-current" style="font-size:11px;text-align:center;color:#aab7c4;margin:5px 0 8px">LIVE DIALS: reading…</div>
           <div style="font-size:11px;color:#aab7c4;margin-bottom:5px">Suggested combination</div>
           <div id="sk-chest-suggestion" style="font-weight:bold;text-align:center;margin:4px 0 10px;color:#53d187;font-size:22px;letter-spacing:5px;background:rgba(0,0,0,.3);padding:8px;border-radius:5px">1  2  3</div>
           <div style="font-size:11px;color:#aab7c4;margin-bottom:5px">After your UNLOCK attempt, mark the result for each dial:</div>

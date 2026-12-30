@@ -58,11 +58,41 @@
             try {
                 await waitForCore();
                 await this.loadNotepads();
+                this.installTypingProtection();
                 this.isInitialized = true;
                 console.log("✅ Notepad Module initialized successfully");
             } catch (error) {
                 console.error("❌ Notepad Module initialization failed:", error);
             }
+        },
+
+        // Torn's Christmas Town game can cancel printable key defaults at the
+        // window level while its event window is open. Preserve normal typing in
+        // Sidekick's contenteditable notepad by inserting the character ourselves.
+        installTypingProtection() {
+            if (this.notepadTypingProtectionInstalled) return;
+            this.notepadTypingProtectionInstalled = true;
+
+            this.notepadTypingHandler = (event) => {
+                const target = event.target instanceof Element ? event.target : null;
+                const editor = target?.closest?.('.notepad-editor[contenteditable="true"]');
+                if (!editor || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+                if (typeof event.key !== 'string' || event.key.length !== 1) return;
+
+                // Do not rely on the browser's key default: the Christmas Town
+                // event handler may already have called preventDefault().
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                try {
+                    editor.focus();
+                    document.execCommand('insertText', false, event.key);
+                } catch (error) {
+                    console.debug('[Notepad] Fallback text insertion failed:', error);
+                }
+            };
+
+            // Capture before the event reaches Torn's page-level keyboard handler.
+            window.addEventListener('keydown', this.notepadTypingHandler, true);
         },
 
         // Load notepads from storage
